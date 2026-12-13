@@ -24,9 +24,9 @@ using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("FRITZBox Live-Monitor")]
+[assembly: AssemblyTitle("FB Live-Monitor")]
 [assembly: AssemblyProduct("Fritz Monitor")]
-[assembly: AssemblyDescription("Nativer Live-Monitor fuer den FRITZBox-Paketmitschnitt")]
+[assembly: AssemblyDescription("Nativer Live-Monitor fuer den FB-Paketmitschnitt")]
 [assembly: AssemblyVersion("2.0.0.0")]
 [assembly: AssemblyFileVersion("2.0.0.0")]
 
@@ -2760,7 +2760,7 @@ namespace FritzMonitorNative
                 if (trayIcon != null) trayIcon.Visible = notifyEnabled;
                 SaveSettings();
             };
-            AddField(bar, "FRITZBox", "FRITZBox", txtBox);
+            AddField(bar, "FB", "FB", txtBox);
             AddField(bar, "Benutzer", "User", txtUser);
             AddField(bar, "Passwort", "Password", txtPw);
             Panel ifaceWrap = new Panel { Width = 200, Height = 23 };
@@ -2825,9 +2825,9 @@ namespace FritzMonitorNative
                 Font = new Font("Segoe UI", 9),
                 ForeColor = Theme.TextColor,
                 TextAlign = ContentAlignment.TopRight,
-                Text = "FRITZBox ...\nFRITZOS ..."
+                Text = "FB ...\nFRITZOS ..."
             };
-            SetText(lblBoxCompact, "FRITZBox ...\nFRITZOS ...", "FRITZBox ...\nFRITZOS ...");
+            SetText(lblBoxCompact, "FB ...\nFRITZOS ...", "FB ...\nFRITZOS ...");
             compact.Controls.Add(lblBoxCompact);
             TableLayoutPanel topBar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2 };
             topBar.RowStyles.Add(new RowStyle(SizeType.Absolute, 72));
@@ -3724,7 +3724,7 @@ namespace FritzMonitorNative
         }
 
         // ---------------- Box-Info (jason_boxinfo.xml) ----------------
-        private string boxInfoText = "FRITZBox ...\nFRITZOS ...";
+        private string boxInfoText = "FB ...\nFRITZOS ...";
         private string boxUptimeValue = "";
         private void UpdateBoxCompact()
         {
@@ -3746,7 +3746,7 @@ namespace FritzMonitorNative
                 }
                 BeginInvoke(new Action(delegate
                 {
-                    string name = vals.ContainsKey("Name") ? vals["Name"].Replace("FRITZ!Box", "FRITZBox") : "FRITZBox";
+                    string name = vals.ContainsKey("Name") ? vals["Name"].Replace("FRITZ!Box", "FB") : "FB";
                     string ver = vals.ContainsKey("Version") ? vals["Version"] : "";
                     string[] vp = ver.Split('.');
                     if (vp.Length == 3)
