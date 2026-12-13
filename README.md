@@ -28,7 +28,7 @@ Native Windows-App zur **Live-Überwachung des FRITZBox-Netzwerkverkehrs**: Welc
 ## Bedienung
 
 1. `FB-Live-Monitor.exe` starten
-2. Box-Adresse (`fritz.box`), Benutzer (optional) und Passwort eingeben
+2. Box-Adresse (`fritzbox.local`), Benutzer (optional) und Passwort eingeben
 3. **Start** — die Verbindungen erscheinen live; Einzelheiten in der integrierten Hilfe (**Info**-Button, 8 Seiten, DE/EN)
 
 Die Option **Melden** in der Kopfleiste zeigt neue Probleme zusätzlich als Windows-Benachrichtigung an. **Schnittstelle** `all` erfasst auch WLAN-Clients; die Liste je Boxmodell wird lokal gemerkt.
