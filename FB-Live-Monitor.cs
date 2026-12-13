@@ -25,10 +25,10 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("FB Live-Monitor")]
-[assembly: AssemblyProduct("Fritz Monitor")]
+[assembly: AssemblyProduct("FB Monitor")]
 [assembly: AssemblyDescription("Nativer Live-Monitor fuer den FB-Paketmitschnitt")]
-[assembly: AssemblyVersion("2.0.0.0")]
-[assembly: AssemblyFileVersion("2.0.0.0")]
+[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyFileVersion("1.0.0.0")]
 
 namespace FritzMonitorNative
 {
