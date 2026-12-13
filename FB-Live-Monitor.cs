@@ -1,13 +1,13 @@
 // =====================================================================
-// FRITZBox Live-Monitor - native WinForms-Anwendung (C#, .NET Framework)
+// FB Live-Monitor - native WinForms-Anwendung (C#, .NET Framework)
 // Kein HTML, kein Browser, kein PowerShell, kein Webserver.
-// Verbindet sich direkt mit der FRITZBox und liest den Paketmitschnitt.
+// Verbindet sich direkt mit der FB und liest den Paketmitschnitt.
 //
 // Kompilieren:
-//   csc /target:winexe /codepage:65001 /out:FritzMonitor.exe
-//       /win32icon:fritz_monitor.ico /r:System.dll /r:System.Core.dll
+//   csc /target:winexe /codepage:65001 /out:FB-Live-Monitor.exe
+//       /win32icon:fb_live_monitor.ico /r:System.dll /r:System.Core.dll
 //       /r:System.Drawing.dll /r:System.Windows.Forms.dll
-//       /r:System.Web.Extensions.dll FritzMonitorNative.cs
+//       /r:System.Web.Extensions.dll FB-Live-Monitor.cs
 // =====================================================================
 using System;
 using System.Collections.Generic;
@@ -3496,7 +3496,7 @@ namespace FritzMonitorNative
             catch (Exception ex) { Log("Gerätenamen nicht verfügbar: " + ex.Message); }
         }
 
-        // MAC-Adressen ueber den FRITZBox-UPnP-Dienst LANDeviceConfig holen
+        // MAC-Adressen ueber den FB-UPnP-Dienst LANDeviceConfig holen
         // Jede HTTP-Antwort auf Port 49000 bedeutet: UPnP ist aktiv (auch 400/500)
         private bool UpnpReachable(string box)
         {
