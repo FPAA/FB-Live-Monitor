@@ -1,0 +1,80 @@
+# FB-Live-Monitor (FBLM)
+
+Native Windows-App zur **Live-Überwachung des FRITZ!Box-Netzwerkverkehrs**: Welcher Client im Heimnetz verbindet sich wohin — passiv, ohne Proxy, ohne Installation.
+
+*English summary below.*
+
+---
+
+## Funktionen
+
+- **Verbindungen live:** Tabelle aller Verbindungen (Client → Ziel), sortierbar, mit Land-Flaggen, Kategorien (Streaming, KI, Social, …) und stabiler Auswahl beim Aktualisieren
+- **Geräteprofil:** Doppelklick auf ein Gerät zeigt Fakten (OS-Hinweise, DHCP, TLS, MAC) sowie ein Timeline-Chart und alle Ziele — Rechtsklick sucht per DuckDuckGo oder öffnet `http://IP`
+- **Probleme automatisch erkannt:** ICMP-/DNS-Fehler, MAC-Wechsel (Zufalls-MAC), Portscan, SYN ohne SYN-ACK, RST, HTTP-5xx, zweiter DHCP-Server (Rogue-DHCP), DoH/DoT-Hinweise — optional als Windows-Benachrichtigung
+- **Namen & Hersteller:** DNS/mDNS/SSDP-Namen, OUI-Herstellererkennung über austauschbare `FB-Live-Monitor.ini`
+- **Suche & Filter & Export:** Volltextsuche über alle Verbindungen, Filter pro Gerät, HTML-Export (designabhängig hell/dunkel)
+- **Oberfläche:** dunkel/hell, Deutsch/Englisch, Kompakt-Infos zur Box in der Kopfleiste
+- **Datenschutz zuerst:** alles passiv, keine Passwörter/SIDs in Logs, Runtime-Daten nur lokal im Rechner-Ordner, GeoIP optional (nur öffentliche Ziel-IP an ip-api.com), Payload-Anzeige standardmäßig aus und redigiert, nie geloggt
+
+## Voraussetzungen
+
+- Windows 10/11 (WinForms, .NET Framework 4 — ab Werk vorhanden)
+- FRITZ!Box mit aktuellem FRITZ!OS (PBKDF2-Login `login_sid.lua?version=2`, Mitschnitt über `/cgi-bin/capture_notimeout`)
+- Box-Passwort (wird **nie** gespeichert), PC im selben Heimnetz — kein Proxy, keine Adminrechte
+
+## Bedienung
+
+1. `FB-Live-Monitor.exe` starten
+2. Box-Adresse (`fritz.box`), Benutzer (optional) und Passwort eingeben
+3. **Start** — die Verbindungen erscheinen live; Einzelheiten in der integrierten Hilfe (**Info**-Button, 8 Seiten, DE/EN)
+
+Die Option **Melden** in der Kopfleiste zeigt neue Probleme zusätzlich als Windows-Benachrichtigung an. **Schnittstelle** `all` erfasst auch WLAN-Clients; die Liste je Boxmodell wird lokal gemerkt.
+
+## Selbst bauen
+
+Eine Quelldatei, kein Projektfile nötig (Windows-eigener C#-Compiler):
+
+```powershell
+$csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+& $csc /nologo /codepage:65001 /target:winexe /platform:anycpu `
+  /out:"FB-Live-Monitor.exe" /win32icon:"fb_live_monitor.ico" `
+  /r:System.dll /r:System.Core.dll /r:System.Drawing.dll `
+  /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll "FB-Live-Monitor.cs"
+```
+
+## Dateien
+
+| Datei | Zweck |
+|---|---|
+| `FB-Live-Monitor.cs` | Gesamter Quelltext (eine Datei) |
+| `FB-Live-Monitor.exe` | Fertiger Build |
+| `FB-Live-Monitor.ini` | Kategorien, Hersteller-nach-Name, OUI-Wörterbuch (670), Suchdienst |
+| `fb_live_monitor.ico` | Symbol (7 Größen) |
+
+Die INI kann nach Bedarf angepasst werden (z. B. eigene Kategorien oder ein anderer Suchdienst) und wird beim nächsten Start übernommen.
+
+## Datenschutz
+
+Passive Beobachtung des eigenen Heimnetzes. Es gibt keinen Proxy, keinen Webserver, keine Cloud. Laufzeitdateien (Log, Namen, Cache) liegen ausschließlich lokal im Ordner mit dem Rechnernamen. Nur wenn **GeoIP** aktiviert ist, wird die öffentliche Ziel-IP an ip-api.com gesendet.
+
+## License
+
+[MIT](LICENSE) — © 2026 FrankPA
+
+---
+
+## English
+
+**FB-Live-Monitor** is a native Windows app (WinForms, single C# file) that watches your FRITZ!Box home network live: which client connects where — passively, no proxy, no installation.
+
+- Live connection table (client → destination) with country flags, categories, stable sorting/selection
+- Per-device profile: facts, timeline chart, all destinations, right-click search (`http://IP`, DuckDuckGo)
+- Automatic issue detection: ICMP/DNS errors, MAC changes, port scans, SYN without SYN-ACK, RST, HTTP 5xx, rogue DHCP, DoH/DoT hints — optional Windows notifications
+- Search, per-device filter, HTML export; dark/light theme, German/English UI
+- Privacy first: fully passive, passwords/SIDs never logged, runtime files stay local, GeoIP optional (public destination IP only, ip-api.com), payload view off by default and redacted
+
+**Requirements:** Windows 10/11, .NET Framework 4 (built into Windows), FRITZ!Box with recent FRITZ!OS, box password (never stored).
+
+**Build:** see the single `csc.exe` command above — no Visual Studio required.
+
+Licensed under the [MIT License](LICENSE).

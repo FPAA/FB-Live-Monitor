@@ -1,0 +1,15 @@
+# Laufzeitdaten der App - der Ordner heisst wie der Rechnername und wird
+# deshalb nicht namentlich ignoriert, sondern ueber seine Dateien:
+fritz_monitor.log
+settings.txt
+device_names.txt
+device_macs.txt
+known_devices.txt
+geo_cache.txt
+
+# Verteilungs-Zips
+*.zip
+
+# Windows-Stillreste
+Thumbs.db
+Desktop.ini
