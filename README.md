@@ -60,6 +60,10 @@ Die INI kann nach Bedarf angepasst werden (z. B. eigene Kategorien oder ein ande
 
 Passive Beobachtung des eigenen Heimnetzes. Es gibt keinen Proxy, keinen Webserver, keine Cloud. Laufzeitdateien (Log, Namen, Cache) liegen ausschließlich lokal im Ordner mit dem Rechnernamen. Nur wenn **GeoIP** aktiviert ist, wird die öffentliche Ziel-IP an ip-api.com gesendet.
 
+## Rechtlicher Hinweis
+
+FB-Live-Monitor ist ein unabhängiges, privates, nicht-kommerzielles Projekt und steht in keiner Verbindung zum Hersteller der hier beschriebenen Geräte. Die Begriffe „FRITZBox" und „FRITZOS" werden ausschließlich beschreibend verwendet. Offizieller Rechtshinweis des Herstellers: [fritz.com/policies/legal-notice](https://fritz.com/policies/legal-notice)
+
 ## License
 
 [MIT](LICENSE) — © 2026 FrankPA
@@ -79,5 +83,9 @@ Passive Beobachtung des eigenen Heimnetzes. Es gibt keinen Proxy, keinen Webserv
 **Requirements:** Windows 10/11, .NET Framework 4 (built into Windows), FRITZBox with recent FRITZOS, box password (never stored).
 
 **Build:** see the single `csc.exe` command above — no Visual Studio required.
+
+### Legal notice
+
+FB-Live-Monitor is an independent, private, non-commercial project and is not affiliated with the manufacturer of the devices described here. The terms "FRITZBox" and "FRITZOS" are used descriptively only. Official legal notice of the manufacturer: [fritz.com/policies/legal-notice](https://fritz.com/policies/legal-notice)
 
 Licensed under the [MIT License](LICENSE).
