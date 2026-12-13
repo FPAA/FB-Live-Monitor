@@ -1,6 +1,6 @@
 # FB-Live-Monitor (FBLM)
 
-Native Windows-App zur **Live-Überwachung des FRITZ!Box-Netzwerkverkehrs**: Welcher Client im Heimnetz verbindet sich wohin — passiv, ohne Proxy, ohne Installation.
+Native Windows-App zur **Live-Überwachung des FRITZBox-Netzwerkverkehrs**: Welcher Client im Heimnetz verbindet sich wohin — passiv, ohne Proxy, ohne Installation.
 
 *English summary below.*
 
@@ -19,7 +19,7 @@ Native Windows-App zur **Live-Überwachung des FRITZ!Box-Netzwerkverkehrs**: Wel
 ## Voraussetzungen
 
 - Windows 10/11 (WinForms, .NET Framework 4 — ab Werk vorhanden)
-- FRITZ!Box mit aktuellem FRITZ!OS (PBKDF2-Login `login_sid.lua?version=2`, Mitschnitt über `/cgi-bin/capture_notimeout`)
+- FRITZBox mit aktuellem FRITZOS (PBKDF2-Login `login_sid.lua?version=2`, Mitschnitt über `/cgi-bin/capture_notimeout`)
 - Box-Passwort (wird **nie** gespeichert), PC im selben Heimnetz — kein Proxy, keine Adminrechte
 
 ## Bedienung
@@ -65,7 +65,7 @@ Passive Beobachtung des eigenen Heimnetzes. Es gibt keinen Proxy, keinen Webserv
 
 ## English
 
-**FB-Live-Monitor** is a native Windows app (WinForms, single C# file) that watches your FRITZ!Box home network live: which client connects where — passively, no proxy, no installation.
+**FB-Live-Monitor** is a native Windows app (WinForms, single C# file) that watches your FRITZBox home network live: which client connects where — passively, no proxy, no installation.
 
 - Live connection table (client → destination) with country flags, categories, stable sorting/selection
 - Per-device profile: facts, timeline chart, all destinations, right-click search (`http://IP`, DuckDuckGo)
@@ -73,7 +73,7 @@ Passive Beobachtung des eigenen Heimnetzes. Es gibt keinen Proxy, keinen Webserv
 - Search, per-device filter, HTML export; dark/light theme, German/English UI
 - Privacy first: fully passive, passwords/SIDs never logged, runtime files stay local, GeoIP optional (public destination IP only, ip-api.com), payload view off by default and redacted
 
-**Requirements:** Windows 10/11, .NET Framework 4 (built into Windows), FRITZ!Box with recent FRITZ!OS, box password (never stored).
+**Requirements:** Windows 10/11, .NET Framework 4 (built into Windows), FRITZBox with recent FRITZOS, box password (never stored).
 
 **Build:** see the single `csc.exe` command above — no Visual Studio required.
 

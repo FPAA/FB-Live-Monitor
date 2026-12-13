@@ -541,7 +541,7 @@ namespace FritzMonitorNative
 
         // DHCP-Optionen: Hostname, Vendor-Klasse, Lease, Router, DNS, Domain, Client-ID
         // Laufzeit aus /cgi-bin/system_status (Sekunden), mehrere Antwortformate
-        // FRITZ!OS system_status: erste beiden 6-stelligen Bloecke nach dem Modell,
+        // FRITZOS system_status: erste beiden 6-stelligen Bloecke nach dem Modell,
         // consisting of Stunden-Tage-Monate-Jahre (je 2 Ziffern). Funktioniert ohne Login.
         public static string UptimeText(string body, bool english)
         {
@@ -2825,9 +2825,9 @@ namespace FritzMonitorNative
                 Font = new Font("Segoe UI", 9),
                 ForeColor = Theme.TextColor,
                 TextAlign = ContentAlignment.TopRight,
-                Text = "FRITZBox ...\nFRITZ!OS ..."
+                Text = "FRITZBox ...\nFRITZOS ..."
             };
-            SetText(lblBoxCompact, "FRITZBox ...\nFRITZ!OS ...", "FRITZBox ...\nFRITZ!OS ...");
+            SetText(lblBoxCompact, "FRITZBox ...\nFRITZOS ...", "FRITZBox ...\nFRITZOS ...");
             compact.Controls.Add(lblBoxCompact);
             TableLayoutPanel topBar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2 };
             topBar.RowStyles.Add(new RowStyle(SizeType.Absolute, 72));
@@ -3385,7 +3385,7 @@ namespace FritzMonitorNative
             r.KeepAlive = true;
             if (!string.IsNullOrEmpty(sid))
             {
-                // Wichtig: neue FRITZ!OS-Generation erwartet den SID im Header
+                // Wichtig: neue FRITZOS-Generation erwartet den SID im Header
                 r.Headers["Authorization"] = "AVM-SID " + sid;
                 r.Headers["Client-Name"] = "FritzMonitor";
             }
@@ -3724,7 +3724,7 @@ namespace FritzMonitorNative
         }
 
         // ---------------- Box-Info (jason_boxinfo.xml) ----------------
-        private string boxInfoText = "FRITZBox ...\nFRITZ!OS ...";
+        private string boxInfoText = "FRITZBox ...\nFRITZOS ...";
         private string boxUptimeValue = "";
         private void UpdateBoxCompact()
         {
@@ -3753,7 +3753,7 @@ namespace FritzMonitorNative
                     {
                         int major;
                         int.TryParse(vp[1], out major);
-                        ver = "FRITZ!OS " + major + "." + vp[2];
+                        ver = "FRITZOS " + major + "." + vp[2];
                     }
                     string rev = vals.ContainsKey("Revision") ? "  ·  Rev " + vals["Revision"] : "";
                     string serial = vals.ContainsKey("Serial") ? "S/N " + vals["Serial"] : "";
@@ -4554,7 +4554,7 @@ Live-Mitschnitt der FRITZBox: wer verbindet sich wohin?
 Entwickelt von FrankPA mit KI · MIT-Lizenz, Namensnennung erwünscht.
 
 Funktion: Box-Mitschnitt /cgi-bin/capture_notimeout, Namen aus data.lua, Login ueber login_sid.lua (PBKDF2 v2). Hersteller lokal per ARP/OUI.
-Voraussetzungen: FRITZBox mit neuerem FRITZ!OS, Box-Passwort, PC im Heimnetz - kein Proxy, kein Root. Einschränkungen: Register Probleme.
+Voraussetzungen: FRITZBox mit neuerem FRITZOS, Box-Passwort, PC im Heimnetz - kein Proxy, kein Root. Einschränkungen: Register Probleme.
 
 • Alles bleibt lokal · Passwort nie gespeichert · GeoIP optional · Payload standardmäßig aus
 • Geräteanalyse passiv: Hersteller, System, Zufalls-MAC, Profil per Doppelklick
@@ -4658,7 +4658,7 @@ Kein Gerätename? Die Box kennt das Gerät nicht unter dieser IP oder Reverse-DN
 Land fehlt? ip-api.com erlaubt nur etwa 45 Anfragen pro Minute. Die App fragt gedrosselt und versucht fehlgeschlagene IPs nach 90 Sekunden erneut. Erfolge werden gecacht.
 
 EINSCHRÄNKUNGEN - Boxmodell und Firmware
-Der Mitschnitt nutzt den Endpunkt /cgi-bin/capture_notimeout und die Anmeldung ueber login_sid.lua?version=2 (PBKDF2). Beides bieten vor allem neuere FRITZ!OS-Versionen. Bei aelterer Firmware oder anderen Modellen koennen die Endpunkte fehlen oder anders heissen; die App probt mehrere Varianten und meldet im Register Probleme, wenn kein Stream zustande kommt.
+Der Mitschnitt nutzt den Endpunkt /cgi-bin/capture_notimeout und die Anmeldung ueber login_sid.lua?version=2 (PBKDF2). Beides bieten vor allem neuere FRITZOS-Versionen. Bei aelterer Firmware oder anderen Modellen koennen die Endpunkte fehlen oder anders heissen; die App probt mehrere Varianten und meldet im Register Probleme, wenn kein Stream zustande kommt.
 Die angebotenen Schnittstellen und ihre Nummern (etwa all (3-0), lan0, wlan, guest) haengen vom Modell und von der Firmware ab. Die Liste wird bei jedem Login neu gelesen; nicht vorhandene Interfaces koennen nicht ausgewaehlt werden.
 Geraetelisten aus data.lua und UPnP sind nicht auf allen Modellen/Versionen gleich vollstaendig. Fehlen Namen oder MACs, weicht die App auf lokales ARP und die OUI-Tabelle aus. Gaeste-WLAN, Mesh-Repeater, Client-Isolation oder interne Bridges koennen einzelne Clients im Mitschnitt unsichtbar machen.
 Hardware-Offloading und modellabhaengige Capture-Pfade koennen Verkehr auslassen; Broadcast, mDNS und SSDP werden nicht auf allen Firmware-Versionen an den Mitschnitt weitergegeben. Die Anzeige erhebt deshalb keinen Anspruch auf Vollstaendigkeit.
@@ -4681,7 +4681,7 @@ Live packet capture of the FRITZBox: which client connects where?
 Developed by FrankPA with AI · MIT licence, attribution appreciated.
 
 Function: box capture /cgi-bin/capture_notimeout, names from data.lua, login via login_sid.lua (PBKDF2 v2). Vendors locally via ARP/OUI.
-Requirements: FRITZBox with recent FRITZ!OS, box password, PC in the same home network - no proxy, no root. Limitations: Issues tab.
+Requirements: FRITZBox with recent FRITZOS, box password, PC in the same home network - no proxy, no root. Limitations: Issues tab.
 
 • All local · password never stored · GeoIP optional · payload off by default
 • Passive device analysis: vendor, system, random MAC, profile via double-click
@@ -4775,7 +4775,7 @@ No device name? The box does not know the device under this IP or reverse DNS re
 No country? ip-api.com allows about 45 requests per minute. The app throttles requests and retries failed IPs after 90 seconds. Successful lookups are cached.
 
 LIMITATIONS - box model and firmware
-Capture uses the /cgi-bin/capture_notimeout endpoint and login via login_sid.lua?version=2 (PBKDF2). Both are offered mainly by newer FRITZ!OS versions. Older firmware or other models may lack these endpoints or use different ones; the app tries several variants and reports failure in the Issues tab.
+Capture uses the /cgi-bin/capture_notimeout endpoint and login via login_sid.lua?version=2 (PBKDF2). Both are offered mainly by newer FRITZOS versions. Older firmware or other models may lack these endpoints or use different ones; the app tries several variants and reports failure in the Issues tab.
 Available interfaces and their numbers (all (3-0), lan0, wlan, guest ...) depend on model and firmware. The list is re-read at every login; missing interfaces cannot be selected.
 Device lists from data.lua and UPnP are not equally complete on all models. If names or MACs are missing, the app falls back to local ARP and the OUI table. Guest Wi-Fi, mesh repeaters, client isolation or internal bridges can hide individual clients from the capture.
 Hardware offloading and model-specific capture paths can omit traffic; broadcast, mDNS and SSDP are not forwarded on all firmware versions. The display therefore makes no claim of completeness.
