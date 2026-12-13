@@ -1,6 +1,9 @@
 # FB-Live-Monitor (FBLM)
 
-Native Windows-App zur **Live-Überwachung des FRITZBox-Netzwerkverkehrs**: Welcher Client im Heimnetz verbindet sich wohin — passiv, ohne Proxy, ohne Installation.
+Native Windows-App zur **Live-Überwachung des FRITZBox-Netzwerkverkehrs**: Welcher Client im Heimnetz verbindet sich wohin — passiv, ohne Proxy, ohne Installation. Alles KI.
+
+![Screenshot](FBLM.png)
+
 
 *English summary below.*
 
