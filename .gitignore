@@ -6,6 +6,7 @@ device_names.txt
 device_macs.txt
 known_devices.txt
 geo_cache.txt
+verbindungen_*.html
 
 # Verteilungs-Zips
 *.zip
