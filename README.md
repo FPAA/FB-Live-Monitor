@@ -33,7 +33,7 @@ Native Windows-App zur **Live-Überwachung des FRITZBox-Netzwerkverkehrs**: Welc
 2. Box-Adresse (`fritzbox.local`), Benutzer (optional) und Passwort eingeben
 3. **Start** — die Verbindungen erscheinen live; Einzelheiten in der integrierten Hilfe (**Info**-Button, 8 Seiten, DE/EN)
 
-Die Option **Melden** in der Kopfleiste zeigt neue Probleme zusätzlich als Windows-Benachrichtigung an. **Schnittstelle** `all` erfasst auch WLAN-Clients; die Liste je Boxmodell wird lokal gemerkt.
+Die Option **Melden** in der Kopfleiste zeigt neue Probleme zusätzlich als Windows-Benachrichtigung an. **Schnittstelle** `all` erfasst auch WLAN-Clients; die Liste je Boxmodell wird lokal gemerkt. Der Button **FB** neben **Start** öffnet den Mitschnitt der Box im Standardbrowser — bei aktiver Sitzung ohne erneute Anmeldung (SID in der URL, nur lokal); Rechtsklick bietet auch die klassische Capture-Seite.
 
 ## Selbst bauen
 
@@ -83,6 +83,7 @@ Your FB can capture all data packets in Wireshark format for diagnostic purposes
 - Automatic issue detection: ICMP/DNS errors, MAC changes, port scans, SYN without SYN-ACK, RST, HTTP 5xx, rogue DHCP, DoH/DoT hints — optional Windows notifications
 - Search, per-device filter, HTML export; dark/light theme, German/English UI
 - Privacy first: fully passive, passwords/SIDs never logged, runtime files stay local, GeoIP optional (public destination IP only, ip-api.com), payload view off by default and redacted
+- The **FB** button next to **Start** opens the box's capture page in your browser — already logged in when a session is active (SID in the URL, local only); right-click offers the classic page as well
 
 **Requirements:** Windows 10/11, .NET Framework 4 (built into Windows), FRITZBox with recent FRITZOS, box password (never stored).
 

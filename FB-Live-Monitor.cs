@@ -2078,6 +2078,7 @@ namespace FbMonitorNative
             this.owner = owner;
             Ip = ip;
             Text = "Geräteprofil";
+            Icon = owner.Icon;
             BackColor = Theme.Bg;
             ForeColor = Theme.TextColor;
             Font = new Font("Segoe UI", 9);
@@ -2776,6 +2777,30 @@ namespace FbMonitorNative
             ifaceArrow.BringToFront();
             AddField(bar, "Schnittstelle", "Interface", ifaceWrap);
             bar.Controls.Add(btnStart);
+            // FB: Mitschnitt-Seite der Box im Browser oeffnen (mit SID = schon angemeldet)
+            Button btnFbWeb = new Button
+            {
+                Text = "FB", Width = 44, Height = 26, FlatStyle = FlatStyle.Flat,
+                Margin = new Padding(6, 13, 0, 0), BackColor = Theme.Btn, ForeColor = Theme.TextColor
+            };
+            ToolTip fbTip = new ToolTip();
+            SetTip(fbTip, btnFbWeb, "Öffnet den Mitschnitt der Box im Standardbrowser. Bei aktiver Sitzung ist man dort bereits angemeldet (SID in der URL, nur lokal). Rechtsklick bietet zusätzlich die klassische Seite.",
+                                    "Opens the box's capture page in the default browser. With an active session you are already logged in there (SID in the URL, local only). Right-click also offers the classic page.");
+            btnFbWeb.Click += delegate { OpenBoxCapture(false); };
+            ContextMenuStrip fbMenu = new ContextMenuStrip();
+            ToolStripMenuItem miFbNew = new ToolStripMenuItem(Lang.T("Neue Oberfläche  (#/cap)", "New interface  (#/cap)"));
+            ToolStripMenuItem miFbClassic = new ToolStripMenuItem(Lang.T("Klassische Seite  (html/capture.html)", "Classic page  (html/capture.html)"));
+            miFbNew.Click += delegate { OpenBoxCapture(false); };
+            miFbClassic.Click += delegate { OpenBoxCapture(true); };
+            fbMenu.Items.Add(miFbNew);
+            fbMenu.Items.Add(miFbClassic);
+            btnFbWeb.ContextMenuStrip = fbMenu;
+            langActions.Add(delegate
+            {
+                miFbNew.Text = Lang.T("Neue Oberfläche  (#/cap)", "New interface  (#/cap)");
+                miFbClassic.Text = Lang.T("Klassische Seite  (html/capture.html)", "Classic page  (html/capture.html)");
+            });
+            bar.Controls.Add(btnFbWeb);
             Button btnInfo = new Button
             {
                 Text = "Info", Width = 48, Height = 26, FlatStyle = FlatStyle.Flat,
@@ -4244,6 +4269,7 @@ namespace FbMonitorNative
                 profileForm.Ip = ip;
                 profileForm.RefreshData();
             }
+            profileForm.Text = LabelOf(ip);
             if (!profileForm.Visible) profileForm.Show(this);
             if (profileForm.WindowState == FormWindowState.Minimized) profileForm.WindowState = FormWindowState.Normal;
             profileForm.Activate();
@@ -4621,7 +4647,7 @@ Protokoll / Pakete / Volumen / Zuletzt / Land (Flagge) = Details.
 Erkennbare Dienste: DNS (mit DNS-Server), DoT (DNS over TLS, Port 853), DoH (DNS over HTTPS an dns.google/cloudflare-dns.com), mDNS (Dienste wie _airplay._tcp.local) und SSDP (UPnP-Geraetebeschreibungen).
 Unter dem Verbindungs-Fenster stehen der Protokoll-Balken, die Prozent-Verteilung und die Zeile DNS-Server im Einsatz (alle aktuell genutzten DNS-Server, bis zu vier angezeigt).
 
-• Klick auf ein Gerät filtert die Tabelle auf diesen Client. Klick auf dasselbe Gerät oder auf den Button Filter: alle hebt den Filter auf. Doppelklick öffnet das Geräteprofil.
+• Klick auf ein Gerät filtert die Tabelle auf diesen Client. Klick auf dasselbe Gerät oder auf den Button Filter: alle hebt den Filter auf. Doppelklick öffnet das Geräteprofil. Der Button FB neben Start öffnet den Mitschnitt der Box im Browser — bei aktiver Sitzung angemeldet; Rechtsklick bietet die klassische Seite.
 • Das Suchfeld über der Tabelle durchsucht alle Verbindungen nach Name, Domain, IP oder Protokoll.
 • Klick auf einen Spaltenkopf sortiert; ein Pfeil zeigt die Richtung, nochmal klicken kehrt sie um. Sortierung und Scrollposition bleiben beim Aktualisieren erhalten.
 • HTML-Export speichert die Verbindungen und die Prozent-Verteilung als HTML-Datei im Rechner-Unterordner (nur lokal).
@@ -4738,7 +4764,7 @@ Protocol / Packets / Volume / Last / Country (flag) = details.
 Recognised services: DNS (with DNS server), DoT (port 853), DoH (dns.google/cloudflare-dns.com), mDNS (e.g. _airplay._tcp.local) and SSDP (UPnP device descriptions).
 Below the connections are the protocol bar, the percentage distribution and the line DNS servers in use (up to four servers).
 
-• Click a device to filter; click it again or use Filter: all to clear. Double-click opens the device profile.
+• Click a device to filter; click it again or use Filter: all to clear. Double-click opens the device profile. The FB button next to Start opens the box's capture page in the browser - already logged in with an active session; right-click offers the classic page.
 • The search field above the table searches all connections by name, domain, IP or protocol.
 • Click a column header to sort; click again to reverse. Sorting and scroll position survive updates.
 • HTML export saves the connections and the percentage distribution as an HTML file in the computer subfolder (local only).
@@ -5288,6 +5314,26 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             Show();
             Activate();
             if (issuesTab != null && mainTabs != null) mainTabs.SelectedTab = issuesTab;
+        }
+
+        // Mitschnitt-Seite der Box im Browser: mit der aktiven SID ist man dort schon angemeldet
+        private void OpenBoxCapture(bool classic)
+        {
+            string box = txtBox.Text.Trim().TrimEnd('/');
+            if (box.Length == 0) box = "http://192.168.1.1";
+            if (!box.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+                !box.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) box = "http://" + box;
+            string sid = string.IsNullOrEmpty(currentSid) ? "" : "?sid=" + Uri.EscapeDataString(currentSid);
+            string url = classic ? box + "/html/capture.html" + sid : box + "/" + sid + "#/cap";
+            try
+            {
+                System.Diagnostics.Process.Start(url);
+                Status(Lang.T("Mitschnitt-Seite der Box im Browser geöffnet", "Opened the box's capture page in the browser"));
+            }
+            catch (Exception ex)
+            {
+                AddIssue("Fehler", Lang.T("Browser konnte nicht gestartet werden: ", "Could not start browser: ") + ex.Message);
+            }
         }
 
         private void FillIssuesGrid()
