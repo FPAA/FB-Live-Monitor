@@ -1548,6 +1548,20 @@ namespace FbMonitorNative
         {
             lock (sync)
             {
+                // Alte Flows und Meldungs-Merker aufraeumen - sonst wird die App mit der Zeit traerge
+                if (flows.Count > 400)
+                {
+                    List<string> stale = new List<string>();
+                    foreach (KeyValuePair<string, Flow> kv in flows)
+                        if (LastTs - kv.Value.Last > 600) stale.Add(kv.Key);
+                    foreach (string k in stale) flows.Remove(k);
+                }
+                if (flows.Count > 2000)
+                {
+                    foreach (Flow f in flows.Values.OrderBy(f => f.Last).Take(flows.Count - 1500).ToList())
+                        flows.Remove(f.Key);
+                }
+                if (reportedIssues.Count > 3000) reportedIssues.Clear();
                 foreach (Flow f in flows.Values)
                 {
                     if (!f.SynSent || f.SynAckSeen || f.FailReported || LastTs - f.First <= 12) continue;
@@ -1565,7 +1579,7 @@ namespace FbMonitorNative
 
         public List<Flow> SnapshotAll()
         {
-            lock (sync) { return flows.Values.OrderByDescending(f => f.Bytes).ToList(); }
+            lock (sync) { return flows.Values.ToList(); }
         }
 
         public Dictionary<int, long> SlotSnapshot()
@@ -2512,6 +2526,7 @@ namespace FbMonitorNative
         private TextBox txtLog;
         private Label statusLabel;
         private System.Windows.Forms.Timer uiTimer;
+        private System.Windows.Forms.Timer searchTimer;
         private Thread worker;
         private HttpWebRequest captureReq;
         private volatile bool stopping;
@@ -2672,6 +2687,8 @@ namespace FbMonitorNative
             uiTimer = new System.Windows.Forms.Timer();
             uiTimer.Interval = 1000;
             uiTimer.Tick += UiTick;
+            searchTimer = new System.Windows.Forms.Timer { Interval = 220 };
+            searchTimer.Tick += delegate { searchTimer.Stop(); UiTick(this, EventArgs.Empty); };
             FormClosing += delegate
             {
                 SaveSettings(); StopCapture();
@@ -3195,9 +3212,22 @@ namespace FbMonitorNative
             SetText(searchLabel, "Suche:", "Search:");
             TextBox txtSearch = new TextBox { Width = 260, BackColor = Theme.Input, ForeColor = Theme.TextColor,
                 Font = new Font("Segoe UI", 9), BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(2, 1, 2, 1) };
-            txtSearch.TextChanged += delegate { flowSearch = txtSearch.Text.Trim(); UiTick(this, EventArgs.Empty); };
-            SetTip(filterTip, txtSearch, "Name, Domain, IP oder Protokoll - alle Verbindungen durchsuchen",
-                                         "Name, domain, IP or protocol - search all connections");
+            txtSearch.TextChanged += delegate
+            {
+                flowSearch = txtSearch.Text.Trim();
+                searchTimer.Stop();
+                searchTimer.Start();   // Suche erst nach kurzer Pause anwenden - Tippen bleibt flüssig
+            };
+            txtSearch.KeyDown += delegate(object sender, KeyEventArgs ke)
+            {
+                if (ke.KeyCode != Keys.Escape) return;
+                ke.SuppressKeyPress = true;
+                txtSearch.Clear();
+                searchTimer.Stop();
+                searchTimer.Start();
+            };
+            SetTip(filterTip, txtSearch, "Name, Domain, IP oder Protokoll - alle Verbindungen durchsuchen. Esc löscht die Eingabe.",
+                                         "Name, domain, IP or protocol - search all connections. Esc clears the input.");
             tools.Controls.Add(searchLabel);
             tools.Controls.Add(txtSearch);
             tools.Controls.Add(btnExport);
@@ -5204,7 +5234,8 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
 
         private void UiTick(object sender, EventArgs e)
         {
-            List<Flow> flows = flowSearch.Length > 0 ? state.SnapshotAll() : state.Snapshot();
+            List<Flow> all = state.SnapshotAll();
+            List<Flow> flows = flowSearch.Length > 0 ? all.OrderByDescending(f => f.Bytes).ToList() : state.Snapshot();
             long total = state.TotalPackets, bytes = state.TotalBytes;
             long now = Environment.TickCount;
             long dt = lastUiTicks > 0 ? (now - lastUiTicks) : 0;
@@ -5232,7 +5263,6 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                 pctLabels[i].Text = PctNames[i] + "  " + (ptot > 0 ? Math.Round(n * 100.0 / ptot) : 0) + "%";
             }
 
-            List<Flow> all = state.SnapshotAll();
             long up = 0, down = 0;
             HashSet<string> dns = new HashSet<string>();
             foreach (Flow f in all)
@@ -5489,7 +5519,7 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                 });
             }
             else devs.Sort(delegate(DevAgg a, DevAgg b) { return b.Bytes.CompareTo(a.Bytes); });
-            foreach (DevAgg a in devs.Take(20))
+            foreach (DevAgg a in devs)
             {
                 string vend = vendorEnabled ? (VendorOf(a.Ip) ?? "–") : "–";
                 string os = Tools.OsGuess(state.FactsOf(a.Ip)) ?? "–";
