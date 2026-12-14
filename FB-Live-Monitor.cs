@@ -326,6 +326,12 @@ namespace FbMonitorNative
                 if (dport == 853 || sport == 853) return "DoT";
                 if (dport == 443 || sport == 443) return "TLS";
                 if (dport == 80 || sport == 80) return "HTTP";
+                if (dport == 22 || sport == 22) return "SSH";
+                if (dport == 1883 || sport == 1883 || dport == 8883 || sport == 8883) return "MQTT";
+                if (dport == 5060 || sport == 5060 || dport == 5061 || sport == 5061) return "SIP";
+                if (dport == 25 || sport == 25 || dport == 587 || sport == 587 || dport == 143 ||
+                    sport == 143 || dport == 993 || sport == 993 || dport == 110 || sport == 110 ||
+                    dport == 995 || sport == 995) return "Mail";
                 return "TCP";
             }
             if (p == 17)
@@ -334,8 +340,20 @@ namespace FbMonitorNative
                 if (dport == 5353 || sport == 5353) return "mDNS";
                 if (dport == 1900 || sport == 1900) return "SSDP";
                 if (dport == 123 || sport == 123) return "NTP";
+                if (dport == 443 || sport == 443) return "QUIC";
+                if (dport == 67 || sport == 67 || dport == 68 || sport == 68) return "DHCP";
+                if (dport == 546 || sport == 546 || dport == 547 || sport == 547) return "DHCPv6";
+                if (dport == 3478 || sport == 3478 || dport == 5349 || sport == 5349) return "STUN";
+                if (dport == 1194 || sport == 1194) return "OpenVPN";
+                if (dport == 51820 || sport == 51820) return "WireGuard";
+                if (dport == 5355 || sport == 5355) return "LLMNR";
+                if (dport == 137 || sport == 137 || dport == 138 || sport == 138 ||
+                    dport == 139 || sport == 139) return "NetBIOS";
                 return "UDP";
             }
+            if (p == 2) return "IGMP";
+            if (p == 50) return "ESP";
+            if (p == 51) return "AH";
             return "IP/" + p;
         }
 
@@ -1149,6 +1167,21 @@ namespace FbMonitorNative
                 case "DoH": return Color.FromArgb(168, 85, 247);    // violett (DNS-Familie)
                 case "mDNS": return Color.FromArgb(20, 184, 166);   // tuerkis
                 case "SSDP": return Color.FromArgb(217, 119, 6);    // bernstein
+                case "QUIC":
+                case "STUN": return Color.FromArgb(6, 182, 212);     // cyan
+                case "DHCP":
+                case "DHCPv6": return Color.FromArgb(234, 179, 8);   // gelb
+                case "MQTT": return Color.FromArgb(34, 197, 94);     // gruen
+                case "SSH": return Color.FromArgb(59, 130, 246);     // blau
+                case "Mail": return Color.FromArgb(168, 85, 247);    // violett
+                case "SIP":
+                case "LLMNR":
+                case "NetBIOS": return Color.FromArgb(20, 184, 166); // tuerkis
+                case "WireGuard":
+                case "OpenVPN": return Color.FromArgb(100, 116, 139);
+                case "IGMP":
+                case "ESP":
+                case "AH": return Color.FromArgb(249, 115, 22);      // orange
                 default: return Color.FromArgb(100, 116, 139);      // grau
             }
         }
@@ -1794,10 +1827,60 @@ namespace FbMonitorNative
             }
         }
 
+        private static void Cross(Graphics g, Rectangle r, string color)
+        {
+            using (SolidBrush b = new SolidBrush(ColorTranslator.FromHtml(color)))
+            {
+                float w = Math.Max(3f, r.Height / 4f);
+                g.FillRectangle(b, r.X + r.Width / 2f - w / 2f, r.Y + r.Height * 0.12f, w, r.Height * 0.76f);
+                g.FillRectangle(b, r.X + r.Width * 0.16f, r.Y + r.Height / 2f - w / 2f, r.Width * 0.68f, w);
+            }
+        }
+
+        private static void Triangle(Graphics g, Rectangle r, string color, float fx)
+        {
+            using (SolidBrush b = new SolidBrush(ColorTranslator.FromHtml(color)))
+                g.FillPolygon(b, new System.Drawing.PointF[] {
+                    new PointF(r.X + r.Width * fx, r.Y),
+                    new PointF(r.X + r.Width * (fx + 0.42f), r.Y + r.Height),
+                    new PointF(r.X + r.Width * (fx - 0.42f), r.Y + r.Height) });
+        }
+
+        private static void Stars(Graphics g, Rectangle r, string color)
+        {
+            for (int i = 0; i < 12; i++)
+            {
+                double a = i * Math.PI / 6.0;
+                Dot(g, r, color, 0.5f + (float)(Math.Cos(a) * 0.16), 0.5f + (float)(Math.Sin(a) * 0.22), 0.045f);
+            }
+        }
+
         private static void DrawFlag(Graphics g, Rectangle r, string c)
         {
             switch (c)
             {
+                // Europa - alle Laender (vereinfacht gezeichnet) plus EU
+                case "EU": FillRc(g, r, "#003399"); Stars(g, r, "#FFD100"); return;
+                case "AD": VBand(g, r, "#0033A0", "#FFD100", "#DA291C"); Dot(g, r, "#DA291C", 0.5f, 0.5f, 0.13f); return;
+                case "AL": FillRc(g, r, "#E41E20"); Dot(g, r, "#151515", 0.5f, 0.48f, 0.2f); return;
+                case "AM": HBand(g, r, "#D52B1E", "#0034A9", "#FF9E1B"); return;
+                case "AZ": HBand(g, r, "#0099B5", "#CE1126", "#1EB53A"); Dot(g, r, "#FFFFFF", 0.3f, 0.5f, 0.1f); return;
+                case "BA": FillRc(g, r, "#002395"); Triangle(g, r, "#FFD100", 0.5f); return;
+                case "BY": HBand(g, r, "#CE1126", "#009B3A"); Dot(g, r, "#FFFFFF", 0.13f, 0.5f, 0.07f); return;
+                case "CZ": HBand(g, r, "#FFFFFF", "#D7141A"); Triangle(g, r, "#11457E", 0.5f); return;
+                case "GE": FillRc(g, r, "#FFFFFF"); Cross(g, r, "#D52B1E"); return;
+                case "XK": FillRc(g, r, "#002395"); Diamond(g, r, "#FAD710"); Dot(g, r, "#FAD710", 0.5f, 0.5f, 0.07f); return;
+                case "LV": HBand(g, r, "#9E3039", "#FFFFFF", "#9E3039"); return;
+                case "LI": HBand(g, r, "#002B7F", "#CE1126"); return;
+                case "LT": HBand(g, r, "#FDB913", "#006A44", "#C1272D"); return;
+                case "MT": VBand(g, r, "#FFFFFF", "#CF142B"); Cross(g, r, "#CF142B"); return;
+                case "MD": VBand(g, r, "#002B7F", "#FAD116", "#CD212A"); Dot(g, r, "#FFCC00", 0.5f, 0.5f, 0.16f); return;
+                case "MC": HBand(g, r, "#FFFFFF", "#CE1126"); return;
+                case "ME": FillRc(g, r, "#C6363C"); Dot(g, r, "#FFD100", 0.5f, 0.5f, 0.16f); return;
+                case "MK": FillRc(g, r, "#D20000"); Dot(g, r, "#FFD100", 0.5f, 0.45f, 0.18f); return;
+                case "SM": HBand(g, r, "#FFFFFF", "#002B7F"); Dot(g, r, "#FFFFFF", 0.25f, 0.75f, 0.06f); Dot(g, r, "#FFFFFF", 0.5f, 0.75f, 0.06f); Dot(g, r, "#FFFFFF", 0.75f, 0.75f, 0.06f); return;
+                case "RS": HBand(g, r, "#C6363C", "#0C4076", "#FFFFFF"); Dot(g, r, "#FFFFFF", 0.5f, 0.5f, 0.1f); return;
+                case "VA": VBand(g, r, "#FFD100", "#FFFFFF"); Dot(g, r, "#002B7F", 0.35f, 0.5f, 0.1f); return;
                 case "DE": HBand(g, r, "#000000", "#DD0000", "#FFCE00"); return;
                 case "NL": HBand(g, r, "#AE1C28", "#FFFFFF", "#21468B"); return;
                 case "RU": HBand(g, r, "#FFFFFF", "#0039A6", "#D52B1E"); return;
@@ -1807,7 +1890,7 @@ namespace FbMonitorNative
                 case "EE": HBand(g, r, "#0072CE", "#000000", "#FFFFFF"); return;
                 case "LU": HBand(g, r, "#ED2939", "#FFFFFF", "#00A1DE"); return;
                 case "YE": HBand(g, r, "#CE1126", "#FFFFFF", "#000000"); return;
-                case "SI": HBand(g, r, "#FFFFFF", "#005CE", "#ED1C24"); return;
+                case "SI": HBand(g, r, "#FFFFFF", "#005DA4", "#ED1C24"); return;
                 case "HR": HBand(g, r, "#FF0000", "#FFFFFF", "#171796"); return;
                 case "SK": HBand(g, r, "#FFFFFF", "#0B4EA2", "#EE1C25"); return;
                 case "PL": HBand(g, r, "#FFFFFF", "#DC143C"); return;
@@ -2084,6 +2167,8 @@ namespace FbMonitorNative
         private readonly System.Windows.Forms.Timer tick;
         private readonly List<Action> langActions = new List<Action>();
         private Label head, sub;
+        private DarkScrollBar gridBar;
+        private bool gridBarSyncing;
         private readonly ContextMenuStrip menu;
         private readonly ToolStripMenuItem searchItem, openItem, copyItem;
         private string lastFacts;
@@ -2139,6 +2224,7 @@ namespace FbMonitorNative
             grid = new DataGridView
             {
                 Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, AllowUserToDeleteRows = false,
+                ScrollBars = ScrollBars.None,
                 RowHeadersVisible = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
                 BackgroundColor = Theme.Card, GridColor = Theme.Grid, ForeColor = Theme.TextColor,
                 EnableHeadersVisualStyles = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect
@@ -2252,7 +2338,32 @@ namespace FbMonitorNative
             };
             langActions.Add(delegate { close.Text = Lang.T("Schließen", "Close"); });
             close.Click += delegate { Close(); };
-            Controls.Add(grid);
+            gridBar = new DarkScrollBar
+            {
+                Dock = DockStyle.Right, Width = 10, BackColor = Theme.Card, ForeColor = Theme.TextColor, Visible = false
+            };
+            gridBar.ValueChanged += delegate
+            {
+                if (gridBarSyncing) return;
+                gridBarSyncing = true;
+                try { grid.FirstDisplayedScrollingRowIndex = gridBar.Value; } catch { }
+                gridBarSyncing = false;
+            };
+            grid.MouseWheel += delegate(object sender, MouseEventArgs e)
+            {
+                int step = e.Delta > 0 ? -3 : 3;
+                int max = Math.Max(0, grid.Rows.Count - Math.Max(1, grid.DisplayedRowCount(true)));
+                int cur = grid.FirstDisplayedScrollingRowIndex >= 0 ? grid.FirstDisplayedScrollingRowIndex : 0;
+                int next = Math.Max(0, Math.Min(max, cur + step));
+                try { grid.FirstDisplayedScrollingRowIndex = next; } catch { }
+                gridBarSyncing = true;
+                try { gridBar.Value = Math.Min(next, gridBar.Maximum); } catch { }
+                gridBarSyncing = false;
+            };
+            Panel gridPanel = new Panel { Dock = DockStyle.Fill };
+            gridPanel.Controls.Add(grid);
+            gridPanel.Controls.Add(gridBar);
+            Controls.Add(gridPanel);
             Controls.Add(sub);
             Controls.Add(timeline);
             Controls.Add(facts);
@@ -2261,6 +2372,22 @@ namespace FbMonitorNative
             tick = new System.Windows.Forms.Timer { Interval = 1000 };
             tick.Tick += delegate { RefreshData(); };
             Load += delegate { Theme.ApplyWindow(this); Theme.ApplyScroll(facts, grid); RefreshData(); tick.Start(); };
+        }
+
+        private void SyncGridBar()
+        {
+            if (gridBarSyncing) return;
+            gridBarSyncing = true;
+            try
+            {
+                int visible = Math.Max(1, grid.DisplayedRowCount(true));
+                gridBar.Maximum = Math.Max(0, grid.RowCount - visible);
+                gridBar.Visible = gridBar.Maximum > 0;
+                if (grid.FirstDisplayedScrollingRowIndex >= 0)
+                    gridBar.Value = Math.Min(grid.FirstDisplayedScrollingRowIndex, gridBar.Maximum);
+            }
+            catch { }
+            gridBarSyncing = false;
         }
 
         public void RefreshData()
@@ -2308,6 +2435,7 @@ namespace FbMonitorNative
             if (scroll >= 0 && grid.Rows.Count > 0)
                 try { grid.FirstDisplayedScrollingRowIndex = Math.Min(scroll, grid.Rows.Count - 1); } catch { }
             grid.ResumeLayout();
+            SyncGridBar();
         }
 
         public void ApplyTheme()
@@ -2332,6 +2460,9 @@ namespace FbMonitorNative
                 else if (c is Button) { c.BackColor = Theme.Btn; c.ForeColor = Theme.TextColor; }
             }
             grid.Invalidate();
+            gridBar.BackColor = Theme.Card;
+            gridBar.ForeColor = Theme.TextColor;
+            gridBar.Invalidate();
             timeline.BackColor = Theme.Card;
             timeline.Invalidate();
             Theme.ApplyScroll(facts, grid);
@@ -3329,7 +3460,7 @@ namespace FbMonitorNative
         private void ApplyScrollTheme()
         {
             string theme = Theme.Light ? "Explorer" : "DarkMode_Explorer";
-            foreach (Control c in new Control[] { dgFlows, dgDevs, txtLog })
+            foreach (Control c in new Control[] { dgFlows, dgDevs, txtLog, dgIssues, dgPayload, issueDetail })
                 try { SetWindowTheme(c.Handle, theme, null); c.Invalidate(); } catch { }
         }
 
