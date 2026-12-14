@@ -1,5 +1,7 @@
 # FB-Live-Monitor (FBLM)
 
+Deine FB kann zur Diagnose alle Datenpakete im Wireshark-Format mitschneiden. Sie helfen dir bei einer genauen Analyse komplexerer Probleme 
+
 Native Windows-App zur **Live-Überwachung des FRITZBox-Netzwerkverkehrs**: Welcher Client im Heimnetz verbindet sich wohin — passiv, ohne Proxy, ohne Installation. Alles KI.
 
 ![Screenshot](FBLM.png)
@@ -71,6 +73,8 @@ FB-Live-Monitor ist ein unabhängiges, privates, nicht-kommerzielles Projekt und
 ---
 
 ## English
+
+Your FB can capture all data packets in Wireshark format for diagnostic purposes. These captures can help you analyze more complex problems in detail.
 
 **FB-Live-Monitor** is a native Windows app (WinForms, single C# file) that watches your FRITZBox home network live: which client connects where — passively, no proxy, no installation.
 
