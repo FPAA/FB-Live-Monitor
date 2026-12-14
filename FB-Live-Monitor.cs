@@ -500,7 +500,18 @@ namespace FbMonitorNative
                     s = s.Replace("\r\n", "\n").Replace("\r", "\n").Replace("\t", " ");
                     s = Regex.Replace(s, "[^ -~\\n]", "");
                     s = s.Trim();
-                    return s.Length > 320 ? s.Substring(0, 320) + " …" : s;
+                    // Anzeige aufbereiten: Anfrage-/Statuszeile oben, Header und Body eingerueckt
+                    StringBuilder pretty = new StringBuilder();
+                    string[] rows = s.Split(new char[] { '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                    for (int i = 0; i < rows.Length; i++)
+                    {
+                        string row = rows[i].Trim();
+                        if (row.Length == 0) continue;
+                        pretty.AppendLine(i == 0 ? row : "  " + row);
+                        if (pretty.Length > 420) break;
+                    }
+                    string nice = pretty.ToString().TrimEnd();
+                    return nice.Length > 450 ? nice.Substring(0, 450) + " …" : nice;
                 }
             }
             catch { }
@@ -2372,10 +2383,12 @@ namespace FbMonitorNative
         private System.Windows.Forms.Timer retryTimer;
         private int blockSeconds;
         private bool autoRetried;
-        private string knownDevicesPath;
+        private string devicesPath;
+        private readonly object devicesLock = new object();
+        private string knownDevicesPath; // nur noch fuer die Migration alter Dateien
         private string geoCachePath;
-        private string namesPath;
-        private string macsPath;
+        private string namesPath;        // nur noch fuer die Migration
+        private string macsPath;         // nur noch fuer die Migration
         private readonly HashSet<string> knownDevices = new HashSet<string>();
         private readonly Dictionary<string, string> geoCache = new Dictionary<string, string>();
         private string flowFilter;
@@ -2445,28 +2458,9 @@ namespace FbMonitorNative
             geoCachePath = Path.Combine(dataDir, "geo_cache.txt");
             namesPath = Path.Combine(dataDir, "device_names.txt");
             macsPath = Path.Combine(dataDir, "device_macs.txt");
-            Dictionary<string, string> savedNames = new Dictionary<string, string>();
-            try
-            {
-                foreach (string l in File.ReadAllLines(namesPath))
-                {
-                    int i = l.IndexOf('=');
-                    if (i > 0) savedNames[l.Substring(0, i).Trim()] = l.Substring(i + 1).Trim();
-                }
-            }
-            catch { }
-            state.SetNames(savedNames);
-            Dictionary<string, string> savedMacs = new Dictionary<string, string>();
-            try
-            {
-                foreach (string l in File.ReadAllLines(macsPath))
-                {
-                    int i = l.IndexOf('=');
-                    if (i > 0) savedMacs[l.Substring(0, i).Trim()] = l.Substring(i + 1).Trim();
-                }
-            }
-            catch { }
-            state.SetMacs(savedMacs);
+            devicesPath = Path.Combine(dataDir, "fb_devices.txt");
+            MigrateDeviceFiles();
+            LoadDevices();
             LoadSettings();
             state.PayloadEnabled = payloadEnabled;
             state.Issue = delegate(string art, string text) { AddIssue(art, text); };
@@ -2478,7 +2472,6 @@ namespace FbMonitorNative
             ForeColor = Theme.TextColor;
             Font = new Font("Segoe UI", 9);
             logPath = Path.Combine(Path.GetDirectoryName(settingsPath), "fritz_monitor.log");
-            try { foreach (string l in File.ReadAllLines(knownDevicesPath)) if (l.Trim().Length > 0) knownDevices.Add(l.Trim()); } catch { }
             try { foreach (string l in File.ReadAllLines(geoCachePath)) { string[] p = l.Split('='); if (p.Length == 2) geoCache[p[0]] = p[1]; } } catch { }
             BuildUi();
             ApplyTheme();
@@ -2645,28 +2638,99 @@ namespace FbMonitorNative
             catch { }
         }
 
-        private void SaveNames()
+        // Geraetedaten: eine Datei statt drei - [Names], [Macs], [Known]
+        private static void ReadPairs(string path, Dictionary<string, string> into)
         {
             try
             {
-                List<string> lines = new List<string>();
-                foreach (string[] kv in state.NamePairs())
-                    lines.Add(kv[0] + "=" + kv[1]);
-                File.WriteAllLines(namesPath, lines.ToArray());
+                foreach (string l in File.ReadAllLines(path))
+                {
+                    int i = l.IndexOf('=');
+                    if (i > 0) into[l.Substring(0, i).Trim()] = l.Substring(i + 1).Trim();
+                }
             }
             catch { }
         }
 
-        private void SaveMacs()
+        private void WriteDevices(Dictionary<string, string> names, Dictionary<string, string> macs, IEnumerable<string> known)
+        {
+            List<string> lines = new List<string>();
+            lines.Add("; FB-Live-Monitor - Geraetedaten (automatisch)");
+            lines.Add("[Names]");
+            foreach (KeyValuePair<string, string> kv in names) lines.Add(kv.Key + "=" + kv.Value);
+            lines.Add("");
+            lines.Add("[Macs]");
+            foreach (KeyValuePair<string, string> kv in macs) lines.Add(kv.Key + "=" + kv.Value);
+            lines.Add("");
+            lines.Add("[Known]");
+            foreach (string ip in known) lines.Add(ip);
+            File.WriteAllLines(devicesPath, lines.ToArray());
+        }
+
+        private void LoadDevices()
+        {
+            Dictionary<string, string> names = new Dictionary<string, string>();
+            Dictionary<string, string> macs = new Dictionary<string, string>();
+            HashSet<string> known = new HashSet<string>();
+            try
+            {
+                string section = "";
+                foreach (string line in File.ReadAllLines(devicesPath))
+                {
+                    string l = line.Trim();
+                    if (l.Length == 0 || l.StartsWith(";") || l.StartsWith("#")) continue;
+                    if (l == "[Names]") { section = "n"; continue; }
+                    if (l == "[Macs]") { section = "m"; continue; }
+                    if (l == "[Known]") { section = "k"; continue; }
+                    int i = l.IndexOf('=');
+                    if (section == "n" && i > 0) names[l.Substring(0, i).Trim()] = l.Substring(i + 1).Trim();
+                    else if (section == "m" && i > 0) macs[l.Substring(0, i).Trim()] = l.Substring(i + 1).Trim();
+                    else if (section == "k") known.Add(l);
+                }
+            }
+            catch { }
+            state.SetNames(names);
+            state.SetMacs(macs);
+            knownDevices.Clear();
+            foreach (string ip in known) knownDevices.Add(ip);
+        }
+
+        private void MigrateDeviceFiles()
         {
             try
             {
-                List<string> lines = new List<string>();
-                foreach (string[] kv in state.MacPairs()) lines.Add(kv[0] + "=" + kv[1]);
-                File.WriteAllLines(macsPath, lines.ToArray());
+                if (File.Exists(devicesPath)) return;
+                Dictionary<string, string> names = new Dictionary<string, string>();
+                Dictionary<string, string> macs = new Dictionary<string, string>();
+                HashSet<string> known = new HashSet<string>();
+                ReadPairs(namesPath, names);
+                ReadPairs(macsPath, macs);
+                foreach (string l in File.ReadAllLines(knownDevicesPath)) if (l.Trim().Length > 0) known.Add(l.Trim());
+                if (names.Count == 0 && macs.Count == 0 && known.Count == 0) return;
+                WriteDevices(names, macs, known);
+                try { File.Delete(namesPath); } catch { }
+                try { File.Delete(macsPath); } catch { }
+                try { File.Delete(knownDevicesPath); } catch { }
             }
             catch { }
         }
+
+        private void SaveDevices()
+        {
+            try
+            {
+                Dictionary<string, string> names = new Dictionary<string, string>();
+                Dictionary<string, string> macs = new Dictionary<string, string>();
+                foreach (string[] kv in state.NamePairs()) names[kv[0]] = kv[1];
+                foreach (string[] kv in state.MacPairs()) macs[kv[0]] = kv[1];
+                lock (devicesLock) WriteDevices(names, macs, knownDevices);
+            }
+            catch { }
+        }
+
+        private void SaveNames() { SaveDevices(); }
+
+        private void SaveMacs() { SaveDevices(); }
 
         private void BuildUi()
         {
@@ -2784,21 +2848,24 @@ namespace FbMonitorNative
                 Margin = new Padding(6, 13, 0, 0), BackColor = Theme.Btn, ForeColor = Theme.TextColor
             };
             ToolTip fbTip = new ToolTip();
-            SetTip(fbTip, btnFbWeb, "Öffnet den Mitschnitt der Box im Standardbrowser. Bei aktiver Sitzung ist man dort bereits angemeldet (SID in der URL, nur lokal). Rechtsklick bietet zusätzlich die klassische Seite.",
-                                    "Opens the box's capture page in the default browser. With an active session you are already logged in there (SID in the URL, local only). Right-click also offers the classic page.");
-            btnFbWeb.Click += delegate { OpenBoxCapture(false); };
+            SetTip(fbTip, btnFbWeb, "Öffnet den Mitschnitt der Box (?lp=cap) im Standardbrowser. Bei aktiver Sitzung ist man dort bereits angemeldet (SID in der URL, nur lokal). Rechtsklick bietet capture.lua und die klassische Seite.",
+                                    "Opens the box's capture page (?lp=cap) in the default browser. With an active session you are already logged in there (SID in the URL, local only). Right-click offers capture.lua and the classic page.");
+            btnFbWeb.Click += delegate { OpenBoxCapture(0); };
             ContextMenuStrip fbMenu = new ContextMenuStrip();
-            ToolStripMenuItem miFbNew = new ToolStripMenuItem(Lang.T("Neue Oberfläche  (#/cap)", "New interface  (#/cap)"));
-            ToolStripMenuItem miFbClassic = new ToolStripMenuItem(Lang.T("Klassische Seite  (html/capture.html)", "Classic page  (html/capture.html)"));
-            miFbNew.Click += delegate { OpenBoxCapture(false); };
-            miFbClassic.Click += delegate { OpenBoxCapture(true); };
-            fbMenu.Items.Add(miFbNew);
+            ToolStripMenuItem miFbCap = new ToolStripMenuItem(Lang.T("Mitschnitt  (?lp=cap)", "Capture  (?lp=cap)"));
+            ToolStripMenuItem miFbLua = new ToolStripMenuItem("capture.lua");
+            ToolStripMenuItem miFbClassic = new ToolStripMenuItem(Lang.T("Klassisch  (html/capture.html)", "Classic  (html/capture.html)"));
+            miFbCap.Click += delegate { OpenBoxCapture(0); };
+            miFbLua.Click += delegate { OpenBoxCapture(1); };
+            miFbClassic.Click += delegate { OpenBoxCapture(2); };
+            fbMenu.Items.Add(miFbCap);
+            fbMenu.Items.Add(miFbLua);
             fbMenu.Items.Add(miFbClassic);
             btnFbWeb.ContextMenuStrip = fbMenu;
             langActions.Add(delegate
             {
-                miFbNew.Text = Lang.T("Neue Oberfläche  (#/cap)", "New interface  (#/cap)");
-                miFbClassic.Text = Lang.T("Klassische Seite  (html/capture.html)", "Classic page  (html/capture.html)");
+                miFbCap.Text = Lang.T("Mitschnitt  (?lp=cap)", "Capture  (?lp=cap)");
+                miFbClassic.Text = Lang.T("Klassisch  (html/capture.html)", "Classic  (html/capture.html)");
             });
             bar.Controls.Add(btnFbWeb);
             Button btnInfo = new Button
@@ -3140,8 +3207,8 @@ namespace FbMonitorNative
             dgPayload.Font = new Font("Segoe UI", 10);
             payloadDetail = new TextBox
             {
-                Multiline = true, ReadOnly = true, Dock = DockStyle.Bottom, Height = 110,
-                ScrollBars = ScrollBars.Vertical, BackColor = Theme.Input, ForeColor = Theme.TextColor,
+                Multiline = true, ReadOnly = true, Dock = DockStyle.Bottom, Height = 150,
+                ScrollBars = ScrollBars.Both, WordWrap = false, BackColor = Theme.Input, ForeColor = Theme.TextColor,
                 Font = new Font("Consolas", 9)
             };
             SetText(payloadDetail, "Zeile auswählen, um den vollständigen Inhalt zu sehen.", "Select a row to see the full content.");
@@ -4228,7 +4295,7 @@ namespace FbMonitorNative
                 {
                     if (!Tools.IsPrivate(ip) || knownDevices.Contains(ip)) continue;
                     knownDevices.Add(ip);
-                    try { File.AppendAllText(knownDevicesPath, ip + Environment.NewLine); } catch { }
+                    SaveDevices();
                     if (added < 3 && !firstDeviceCheck)
                         Log("Neues Gerät im Netz: " + LabelOf(ip));
                     added++;
@@ -4667,9 +4734,7 @@ Der Chart links oben zeigt den Datenverkehr der letzten zwei Minuten (2-Sekunden
 
 settings.txt = Design, GeoIP, Payload- und Melden-Schalter, Box-Adresse, Benutzername, Fensterposition (auch die des Geräteprofils), Schnittstellen-Favorit und gefundene Schnittstellen je Boxmodell (ifaces_...).
 FB-Live-Monitor.ini = Kategorien, Herstellerregeln, MAC-Präfixe und die Such-URL für den Browser-Rechtsklick (frei editierbar, beim Start geladen).
-device_names.txt = automatisch ermittelte IP=Name Zuordnungen.
-device_macs.txt = IP=MAC Zuordnungen der Box (für die Herstelleranzeige).
-known_devices.txt = bekannte lokale IPs als Basis für die Meldung Neues Gerät im Netz.
+fb_devices.txt = Geraetedaten in einer Datei: [Names] IP=Name, [Macs] IP=MAC fuer die Herstelleranzeige, [Known] bekannte IPs als Basis fuer die Meldung Neues Geraet im Netz.
 geo_cache.txt = Land zu öffentlicher IP, damit nicht alles neu abgefragt wird.
 fritz_monitor.log = Ereignisse, Fehler und Meldungen - keine Passwörter, keine Sitzungskennung, keine Verbindungsdaten.
 
@@ -4784,9 +4849,7 @@ The chart at the top left shows traffic of the last two minutes (2-second interv
 
 settings.txt = theme, GeoIP, payload and notify switches, box address, user name, window positions (also the device profile), interface favourite and discovered interfaces per box model (ifaces_...).
 FB-Live-Monitor.ini = categories, vendor rules, MAC prefixes and the browser search URL (freely editable, loaded at startup).
-device_names.txt = automatically detected IP-to-name assignments.
-device_macs.txt = IP-to-MAC assignments of the box (for vendor display).
-known_devices.txt = known local IPs as a basis for the New device on the network message.
+fb_devices.txt = device data in one file: [Names] IP=name, [Macs] IP=MAC for vendor display, [Known] known IPs as a basis for the New device on the network message.
 geo_cache.txt = country for public IPs so they are not queried again.
 fritz_monitor.log = events, errors and messages - no passwords, no session ID, no connection data.
 
@@ -5317,14 +5380,18 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
         }
 
         // Mitschnitt-Seite der Box im Browser: mit der aktiven SID ist man dort schon angemeldet
-        private void OpenBoxCapture(bool classic)
+        private void OpenBoxCapture(int mode)
         {
             string box = txtBox.Text.Trim().TrimEnd('/');
             if (box.Length == 0) box = "http://192.168.1.1";
             if (!box.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
                 !box.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) box = "http://" + box;
-            string sid = string.IsNullOrEmpty(currentSid) ? "" : "?sid=" + Uri.EscapeDataString(currentSid);
-            string url = classic ? box + "/html/capture.html" + sid : box + "/" + sid + "#/cap";
+            string q = string.IsNullOrEmpty(currentSid) ? "" : "sid=" + Uri.EscapeDataString(currentSid);
+            // /html/capture.html ist auf aktueller FRITZ!OS nur ein Shim auf /?lp=cap
+            string url;
+            if (mode == 0) url = box + "/?lp=cap" + (q.Length == 0 ? "" : "&" + q);
+            else if (mode == 1) url = box + "/capture.lua" + (q.Length == 0 ? "" : "?" + q);
+            else url = box + "/html/capture.html" + (q.Length == 0 ? "" : "?" + q);
             try
             {
                 System.Diagnostics.Process.Start(url);
