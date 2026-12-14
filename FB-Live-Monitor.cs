@@ -2364,6 +2364,8 @@ namespace FbMonitorNative
         private ProtoChart protoChart;
         private DataGridView dgFlows, dgDevs;
         private DataGridView dgIssues;
+        private TextBox issueDetail;
+        private TabPage logTab;
         private readonly List<string[]> issues = new List<string[]>();
         private Label dnsLabel;
         private readonly HashSet<string> dnsNotice = new HashSet<string>();
@@ -3175,6 +3177,7 @@ namespace FbMonitorNative
             tpDev.Controls.Add(devWrap);
             txtLog = new TextBox { Multiline = true, ReadOnly = true, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Vertical, BackColor = Theme.Input, ForeColor = Theme.Muted, Font = new Font("Consolas", 9) };
             TabPage tpLog = new TabPage("Log") { BackColor = Theme.Card, ForeColor = Theme.TextColor };
+            logTab = tpLog;
             SetText(tpLog, "Log", "Log");
             tpLog.Controls.Add(txtLog);
             tabs.TabPages.Add(tpDev);
@@ -3191,8 +3194,57 @@ namespace FbMonitorNative
             dgIssues.Columns[0].FillWeight = 35;
             dgIssues.Columns[1].FillWeight = 35;
             dgIssues.Columns[2].FillWeight = 180;
-            tpIssues.Controls.Add(dgIssues);
-            SetTip(filterTip, tpIssues, "Erkannte Fehler und Warnungen - neueste zuerst.", "Detected errors and warnings - newest first.");
+            issueDetail = new TextBox
+            {
+                Multiline = true, ReadOnly = true, Dock = DockStyle.Bottom, Height = 190,
+                BackColor = Theme.Input, ForeColor = Theme.TextColor,
+                Font = new Font("Consolas", 9), ScrollBars = ScrollBars.Both, WordWrap = false
+            };
+            SetText(issueDetail, "Zeile auswählen, dann Rechtsklick für Details und Aktionen.", "Select a row, right-click for details and actions.");
+            dgIssues.SelectionChanged += delegate { ShowIssueDetails(); };
+            ContextMenuStrip issueMenu = new ContextMenuStrip();
+            ToolStripMenuItem miIssueDetails = new ToolStripMenuItem(Lang.T("Details anzeigen", "Show details"));
+            ToolStripMenuItem miIssueDevice = new ToolStripMenuItem(Lang.T("Gerät filtern", "Filter device"));
+            ToolStripMenuItem miIssueProfile = new ToolStripMenuItem(Lang.T("Geräteprofil öffnen", "Open device profile"));
+            ToolStripMenuItem miIssueLog = new ToolStripMenuItem(Lang.T("Im Log anzeigen", "Show in log"));
+            ToolStripMenuItem miIssueCopy = new ToolStripMenuItem(Lang.T("Meldung kopieren", "Copy message"));
+            ToolStripMenuItem miIssueFile = new ToolStripMenuItem(Lang.T("Logdatei öffnen", "Open log file"));
+            miIssueDetails.Click += delegate { ShowIssueDetails(); };
+            miIssueDevice.Click += delegate { IssueAction(1); };
+            miIssueProfile.Click += delegate { IssueAction(2); };
+            miIssueLog.Click += delegate { IssueAction(3); };
+            miIssueCopy.Click += delegate { IssueAction(4); };
+            miIssueFile.Click += delegate { IssueAction(5); };
+            issueMenu.Items.Add(miIssueDetails);
+            issueMenu.Items.Add(new ToolStripSeparator());
+            issueMenu.Items.Add(miIssueDevice);
+            issueMenu.Items.Add(miIssueProfile);
+            issueMenu.Items.Add(new ToolStripSeparator());
+            issueMenu.Items.Add(miIssueLog);
+            issueMenu.Items.Add(miIssueFile);
+            issueMenu.Items.Add(new ToolStripSeparator());
+            issueMenu.Items.Add(miIssueCopy);
+            issueMenu.Opening += delegate
+            {
+                string ip = CurrentIssueIp();
+                miIssueDevice.Enabled = ip != null;
+                miIssueProfile.Enabled = ip != null;
+            };
+            dgIssues.ContextMenuStrip = issueMenu;
+            langActions.Add(delegate
+            {
+                miIssueDetails.Text = Lang.T("Details anzeigen", "Show details");
+                miIssueDevice.Text = Lang.T("Gerät filtern", "Filter device");
+                miIssueProfile.Text = Lang.T("Geräteprofil öffnen", "Open device profile");
+                miIssueLog.Text = Lang.T("Im Log anzeigen", "Show in log");
+                miIssueCopy.Text = Lang.T("Meldung kopieren", "Copy message");
+                miIssueFile.Text = Lang.T("Logdatei öffnen", "Open log file");
+            });
+            Panel issuePanel = new Panel { Dock = DockStyle.Fill };
+            issuePanel.Controls.Add(dgIssues);
+            issuePanel.Controls.Add(issueDetail);
+            tpIssues.Controls.Add(issuePanel);
+            SetTip(filterTip, tpIssues, "Erkannte Fehler und Warnungen - neueste zuerst. Rechtsklick: Details, Gerät filtern, Profil, Log, Kopieren.", "Detected errors and warnings - newest first. Right-click: details, device filter, profile, log, copy.");
             tabs.TabPages.Add(tpIssues);
             TabPage tpPayload = new TabPage("Payload") { BackColor = Theme.Card, ForeColor = Theme.TextColor };
             SetText(tpPayload, "Payload", "Payload");
@@ -4724,7 +4776,7 @@ UNTEN LINKS
 Pro Gerät = jedes Gerät mit Hersteller und Paketanzahl. Spaltenbreiten können mit der Maus angepasst werden; der System-Hinweis steht im Geräteprofil. «Zufalls-MAC» kennzeichnet Geräte im Privatsphäre-Modus. Doppelklick öffnet das Geräteprofil. Log = Ereignisse und Fehler.
 GERÄTEPROFIL (Doppelklick auf ein Gerät in Verbindungen oder Pro Gerät)
 Zeigt live: Name, IP, MAC, Hersteller, vermutetes System, Status (aktiv/Leerlauf/inaktiv), erster und letzter Kontakt, Pakete, Volumen, aktuelle Rate, Inhalte-Kategorien, erkannte Dienste (mDNS/SSDP) und genutzte DNS-Server. Zusätzlich: HTTP-User-Agent und Statuscodes, TCP-Kennzahlen (SYN/SYN-ACK/RST/SYN erneut/ohne Antwort), TLS-JA3-Fingerprint mit TLS-Version/ALPN/GREASE, DHCP-Lease mit Router/DNS/Domäne/Client-ID sowie Broadcast-/Multicast-Last (auch mDNS/SSDP-Pakete). Darunter stehen alle Ziele (nicht nur die größten) mit aufgelöstem Namen bzw. Domain, Ziel-IP, Kategorie, Protokoll, Upload, Download, Paketanzahl, Land (Flagge) und letztem Kontakt — sortierbar und per Spaltenzug breitenverstellbar. Über der Zieltabelle zeigt ein kleines Chart den Aktivitätsverlauf des Geräts (2-Sekunden-Fenster). Rechtsklick auf ein Ziel öffnet ein Menü: die IP im Standardbrowser suchen (Standard: DuckDuckGo, Suchdienst in der INI unter [Search] einstellbar), `http://IP` öffnen oder die IP kopieren. Fensterposition und -größe werden gespeichert; das Profil folgt dem hellen/dunklen Design.
-Probleme = gesammelte Fehler und Warnungen (neueste zuerst), farblich nach Schwere. Auch auffällige Pakete werden gemeldet: ICMP nicht erreichbar/Redirect/Zeitüberschreitung sowie DNS-Fehler (z. B. NXDOMAIN). DoH-/DoT-Hinweise zeigen, wenn ein Gerät verschlüsseltes DNS an einen externen Anbieter richtet — je Gerät und Ziel nur einmal. Ein MAC-Wechsel bei derselben IP (etwa durch Zufalls-MAC) wird ebenfalls als Hinweis gemeldet. Weitere Hinweise: Portscan (viele Ports in 10 Sekunden), SYN ohne SYN-ACK, RST ohne Verbindung, HTTP-5xx-Fehler und ein zweiter DHCP-Server im Netz. Die kompakten Box-Daten stehen oben rechts. Ist oben 'Melden' aktiviert, erscheint jedes neue Problem zusätzlich als Windows-Benachrichtigung neben der Uhr — auch bei minimiertem Fenster; ein Klick auf die Meldung öffnet diese Registerkarte.
+Probleme = gesammelte Fehler und Warnungen (neueste zuerst), farblich nach Schwere. Rechtsklick auf eine Meldung zeigt Details (Gerät, Fakten, passende Verbindungen, Log-Auszug), filtert das Gerät, öffnet sein Profil, springt ins Log oder kopiert die Meldung. Auch auffällige Pakete werden gemeldet: ICMP nicht erreichbar/Redirect/Zeitüberschreitung sowie DNS-Fehler (z. B. NXDOMAIN). DoH-/DoT-Hinweise zeigen, wenn ein Gerät verschlüsseltes DNS an einen externen Anbieter richtet — je Gerät und Ziel nur einmal. Ein MAC-Wechsel bei derselben IP (etwa durch Zufalls-MAC) wird ebenfalls als Hinweis gemeldet. Weitere Hinweise: Portscan (viele Ports in 10 Sekunden), SYN ohne SYN-ACK, RST ohne Verbindung, HTTP-5xx-Fehler und ein zweiter DHCP-Server im Netz. Die kompakten Box-Daten stehen oben rechts. Ist oben 'Melden' aktiviert, erscheint jedes neue Problem zusätzlich als Windows-Benachrichtigung neben der Uhr — auch bei minimiertem Fenster; ein Klick auf die Meldung öffnet diese Registerkarte.
 
 TRAFFIC ÜBER ZEIT
 Der Chart links oben zeigt den Datenverkehr der letzten zwei Minuten (2-Sekunden-Intervalle) als Fläche; unten stehen Start- und Endzeit, oben rechts die Spitze im Zeitfenster.",
@@ -4839,7 +4891,7 @@ BOTTOM LEFT
 Per device = each device with vendor and packet count. Column widths are adjustable; the system hint is in the device profile. «Random MAC» marks privacy mode. Double-click opens the device profile. Log = events and errors.
 DEVICE PROFILE (double-click a device in Connections or Per device)
 Shows live: name, IP, MAC, vendor, suspected system, status, first and last contact, packets, volume, current rate, content categories, detected services and DNS servers. Also HTTP user agent/status codes, TCP counters (SYN/SYN-ACK/RST/retries/no reply), TLS JA3 fingerprint with version/ALPN/GREASE, DHCP lease with router/DNS/domain/client ID and broadcast/multicast load. Below are ALL destinations with resolved name/domain, IP, category, protocol, upload, download, packets, country (flag) and last contact - sortable and resizable. A small chart above the destination table shows the device activity over time (2-second intervals). Right-click a destination: search the IP in the default browser (DuckDuckGo by default, configurable under [Search] in the INI), open http://IP or copy the IP. Window position and size are saved; the profile follows the light/dark theme.
-Issues = collected errors and warnings (newest first), coloured by severity. Unusual packets are reported too: ICMP unreachable/redirect/time exceeded and DNS errors (e.g. NXDOMAIN). DoH/DoT hints show encrypted DNS at an external provider - once per device and target. MAC changes on the same IP, port scans (many ports in 10 seconds), SYN without SYN-ACK, RST without connection, HTTP 5xx errors and a second DHCP server are reported as well. Compact box data is at the top right. With 'Notify' enabled in the header, every new issue also appears as a Windows notification near the clock - even when minimized; clicking the message opens this tab.
+Issues = collected errors and warnings (newest first), coloured by severity. Right-click an issue shows details (device, facts, related connections, log excerpt), filters the device, opens its profile, jumps to the log or copies the message. Unusual packets are reported too: ICMP unreachable/redirect/time exceeded and DNS errors (e.g. NXDOMAIN). DoH/DoT hints show encrypted DNS at an external provider - once per device and target. MAC changes on the same IP, port scans (many ports in 10 seconds), SYN without SYN-ACK, RST without connection, HTTP 5xx errors and a second DHCP server are reported as well. Compact box data is at the top right. With 'Notify' enabled in the header, every new issue also appears as a Windows notification near the clock - even when minimized; clicking the message opens this tab.
 
 TRAFFIC OVER TIME
 The chart at the top left shows traffic of the last two minutes (2-second intervals) as an area; start and end times are at the bottom, the peak at the top right.",
@@ -5407,6 +5459,120 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             }
         }
 
+        private string[] CurrentIssue()
+        {
+            if (dgIssues == null || dgIssues.CurrentRow == null) return null;
+            return dgIssues.CurrentRow.Tag as string[];
+        }
+
+        private static string FindIpInText(string text)
+        {
+            Match m = Regex.Match(text ?? "", @"\b\d{1,3}(\.\d{1,3}){3}\b");
+            return m.Success ? m.Value : null;
+        }
+
+        private string CurrentIssueIp()
+        {
+            string[] it = CurrentIssue();
+            return it == null ? null : FindIpInText(it[2]);
+        }
+
+        // Kontext zu einer Meldung: Geraet, Fakten, passende Verbindungen, Log-Auszug
+        private void ShowIssueDetails()
+        {
+            if (issueDetail == null) return;
+            string[] it = CurrentIssue();
+            if (it == null)
+            {
+                issueDetail.Text = Lang.T("Keine Meldung ausgewählt.", "No issue selected.");
+                return;
+            }
+            StringBuilder sb = new StringBuilder();
+            sb.AppendLine(it[0] + "  ·  " + Lang.Art(it[1]));
+            sb.AppendLine(it[2]);
+            string ip = FindIpInText(it[2]);
+            if (ip != null)
+            {
+                sb.AppendLine();
+                sb.AppendLine(Lang.T("Gerät:", "Device:") + " " + LabelOf(ip));
+                DevFacts df = state.FactsOf(ip);
+                if (df != null)
+                {
+                    if (df.Hostname != null) sb.AppendLine("  Hostname: " + df.Hostname);
+                    if (df.DhcpVendor != null) sb.AppendLine("  DHCP: " + df.DhcpVendor);
+                    if (df.MdnsHint != null) sb.AppendLine("  mDNS: " + df.MdnsHint);
+                    if (df.SsdpHint != null) sb.AppendLine("  SSDP: " + df.SsdpHint);
+                    if (df.TlsInfo != null) sb.AppendLine("  TLS: " + df.TlsInfo);
+                    if (df.Ja3 != null) sb.AppendLine("  JA3: " + df.Ja3);
+                }
+                List<Flow> rel = state.SnapshotAll().Where(f => f.Src == ip || f.Dst == ip)
+                    .OrderByDescending(f => f.Bytes).Take(8).ToList();
+                if (rel.Count > 0)
+                {
+                    sb.AppendLine();
+                    sb.AppendLine(Lang.T("Verbindungen dazu:", "Related connections:"));
+                    foreach (Flow f in rel)
+                        sb.AppendLine("  " + LabelOf(f.Src) + " -> " + LabelOf(f.Dst) + ":" + f.Dport +
+                                      "  [" + Tools.ProtoName(f.Proto, f.Sport, f.Dport) + "]  " + f.Packets + " Pkt");
+                }
+            }
+            string msg = it[2];
+            if (msg.Length > 8 && txtLog != null)
+            {
+                string[] lines = txtLog.Text.Split(new string[] { Environment.NewLine }, StringSplitOptions.None);
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    if (!lines[i].Contains(msg)) continue;
+                    sb.AppendLine();
+                    sb.AppendLine(Lang.T("Log-Auszug:", "Log excerpt:"));
+                    for (int j = Math.Max(0, i - 2); j <= Math.Min(lines.Length - 1, i + 2); j++)
+                        sb.AppendLine("  " + lines[j]);
+                    break;
+                }
+            }
+            issueDetail.Text = sb.ToString();
+            issueDetail.SelectionStart = 0;
+            issueDetail.ScrollToCaret();
+        }
+
+        // 1=Gerät filtern, 2=Profil, 3=Log, 4=Kopieren, 5=Logdatei
+        private void IssueAction(int action)
+        {
+            string[] it = CurrentIssue();
+            if (it == null) return;
+            string ip = FindIpInText(it[2]);
+            if (action == 1 && ip != null)
+            {
+                flowFilter = (flowFilter == ip) ? null : ip;
+                UiTick(this, EventArgs.Empty);
+            }
+            else if (action == 2 && ip != null) ShowProfile(ip);
+            else if (action == 3)
+            {
+                if (logTab != null && mainTabs != null) mainTabs.SelectedTab = logTab;
+                string msg = it[2];
+                if (txtLog != null && msg.Length > 8)
+                {
+                    int at = txtLog.Text.IndexOf(msg, StringComparison.Ordinal);
+                    if (at >= 0)
+                    {
+                        txtLog.Focus();
+                        txtLog.Select(at, msg.Length);
+                        txtLog.ScrollToCaret();
+                    }
+                }
+            }
+            else if (action == 4)
+            {
+                try { Clipboard.SetText(it[0] + " " + Lang.Art(it[1]) + " · " + it[2]); } catch { }
+            }
+            else if (action == 5)
+            {
+                try { System.Diagnostics.Process.Start("notepad.exe", "\"" + logPath + "\""); }
+                catch (Exception ex) { AddIssue("Fehler", Lang.T("Logdatei konnte nicht geöffnet werden: ", "Could not open log file: ") + ex.Message); }
+            }
+        }
+
         private void FillIssuesGrid()
         {
             if (dgIssues == null) return;
@@ -5418,6 +5584,7 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             {
                 string[] it = issues[i];
                 int row = dgIssues.Rows.Add(it[0], Lang.Art(it[1]), it[2]);
+                dgIssues.Rows[row].Tag = it;
                 dgIssues.Rows[row].Cells[1].Style.ForeColor = it[1] == "Fehler"
                     ? Color.FromArgb(229, 72, 77) : Color.FromArgb(210, 153, 34);
             }
