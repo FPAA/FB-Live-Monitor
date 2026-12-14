@@ -94,7 +94,7 @@ namespace FbMonitorNative
         public double Last;
         public bool SynSent, SynAckSeen, FailReported;
         public uint SynSeq;
-        public string Payload;
+        public readonly List<string> Payloads = new List<string>();
     }
 
     // Gesammelte Hinweise pro Geraet (passiv aus Paketen)
@@ -475,6 +475,12 @@ namespace FbMonitorNative
         }
 
         // Klartext-Inhalte NUR fuer unverschluesselte Protokolle, mit Entfernung sensibler Felder
+        public static bool IsHttpPort(int p)
+        {
+            return p == 80 || p == 8080 || p == 8000 || p == 8081 || p == 8888 ||
+                   p == 3000 || p == 5000 || p == 8008 || p == 8090 || p == 9000;
+        }
+
         public static string ExtractPayload(byte[] d, WireInfo e)
         {
             try
@@ -487,13 +493,13 @@ namespace FbMonitorNative
                     bool answer = p + 4 <= d.Length && (d[p + 2] & 0x80) != 0;
                     return (answer ? "DNS-Antwort: " : "DNS-Query: ") + name;
                 }
-                if (e.Proto == 6 && (e.Dport == 80 || e.Sport == 80))
+                if (e.Proto == 6 && (IsHttpPort(e.Dport) || IsHttpPort(e.Sport)))
                 {
                     int thl = (d[e.L4 + 12] >> 4) * 4;
                     int p = e.L4 + thl;
                     if (p < 0 || p >= d.Length) return null;
                     string s = Encoding.ASCII.GetString(d, p, Math.Min(d.Length - p, 900));
-                    if (!Regex.IsMatch(s, "HTTP/1", RegexOptions.IgnoreCase)) return null;
+                    if (!Regex.IsMatch(s, "HTTP/[12]", RegexOptions.IgnoreCase)) return null;
                     s = Regex.Replace(s, "(?im)^(cookie|set-cookie|authorization|proxy-authorization|x-api-key|password|passwd|token)\\s*:\\s*.*$", "$1: [entfernt]");
                     s = Regex.Replace(s, "(?i)(password|passwd|token|api_key|apikey)=[^&\\s]+", "$1=[entfernt]");
                     s = Regex.Replace(s, "(?i)bearer\\s+[a-z0-9._-]+", "Bearer [entfernt]");
@@ -1471,10 +1477,10 @@ namespace FbMonitorNative
                     string info = Tools.ExtractInfo(data, e);
                     if (info != null) f.Info = info;
                 }
-                if (PayloadEnabled && f.Payload == null)
+                if (PayloadEnabled)
                 {
                     string payload = Tools.ExtractPayload(data, e);
-                    if (payload != null) f.Payload = payload;
+                    if (payload != null && f.Payloads.Count < 24 && !f.Payloads.Contains(payload)) f.Payloads.Add(payload);
                 }
                 if (Issue != null)
                 {
@@ -3923,13 +3929,6 @@ namespace FbMonitorNative
                         while (ms.Length < 200000 && (got = s.Read(chunk, 0, chunk.Length)) > 0) ms.Write(chunk, 0, got);
                         byte[] buf = ms.ToArray();
                         string body = Encoding.UTF8.GetString(buf).Replace("\r", " ").Replace("\n", " ");
-                        if (path.StartsWith("/?lp=cap") || path.StartsWith("/capture.lua"))
-                        {
-                            string fn = path.StartsWith("/capture.lua") ? "capture_page_debug.html" : "cap_page_debug.html";
-                            try { File.WriteAllBytes(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, fn), buf); }
-                            catch { }
-                            Log("DIAG " + fn + " gespeichert: " + buf.Length + " Bytes");
-                        }
                         string scripts = "";
                         foreach (Match sm in Regex.Matches(body, "(?:src=[\"']|import\\(['\"]|from['\"])([^\"' ]+)", RegexOptions.IgnoreCase))
                         {
@@ -5114,21 +5113,26 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             {
                 foreach (Flow f in flows)
                 {
-                    if (f.Payload == null) continue;
+                    if (f.Payloads.Count == 0) continue;
                     if (flowFilter != null && f.Src != flowFilter) continue;
-                    string key = f.Src + "|" + f.Dst + "|" + f.Dport + "|" + f.Proto;
-                    string preview = f.Payload;
-                    int nl = preview.IndexOf('\n');
-                    if (nl >= 0) preview = preview.Substring(0, nl);
-                    if (preview.Length > 110) preview = preview.Substring(0, 110) + " …";
-                    DataGridViewRow row = dgPayload.Rows[
-                        dgPayload.Rows.Add(
-                            f.Last > 0 ? Tools.TimeText(f.Last) : "-",
-                            LabelOf(f.Src),
-                            LabelOf(f.Dst) + ":" + f.Dport,
-                            preview)];
-                    row.Tag = new string[] { key, f.Payload };
-                    if (selected == null && key == selectedPayloadKey) selected = row;
+                    string baseKey = f.Src + "|" + f.Dst + "|" + f.Dport + "|" + f.Proto;
+                    for (int pi = 0; pi < f.Payloads.Count; pi++)
+                    {
+                        string payload = f.Payloads[pi];
+                        string key = baseKey + "#" + pi;
+                        string preview = payload;
+                        int nl = preview.IndexOf('\n');
+                        if (nl >= 0) preview = preview.Substring(0, nl);
+                        if (preview.Length > 110) preview = preview.Substring(0, 110) + " …";
+                        DataGridViewRow row = dgPayload.Rows[
+                            dgPayload.Rows.Add(
+                                f.Last > 0 ? Tools.TimeText(f.Last) : "-",
+                                LabelOf(f.Src),
+                                LabelOf(f.Dst) + ":" + f.Dport,
+                                preview)];
+                        row.Tag = new string[] { key, payload };
+                        if (selected == null && key == selectedPayloadKey) selected = row;
+                    }
                 }
             }
             if (selected != null) selected.Selected = true;
