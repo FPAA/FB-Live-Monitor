@@ -62,6 +62,9 @@ namespace FbMonitorNative
                 }
                 catch { }
             };
+            // Ohne TargetFramework-Attribut (csc-Build) nutzt die EXE uralte TLS-Defaults;
+            // RIPEstat und andere HTTPS-Dienste verlangen TLS 1.2.
+            try { ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12; } catch { }
             Tools.LoadIni(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "FB-Live-Monitor.ini"));
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -5397,7 +5400,11 @@ namespace FbMonitorNative
                     code = m.Success ? m.Groups[1].Value : "";
                 }
             }
-            catch { code = ""; }  // Fehler (z.B. Rate-Limit) nur im Speicher merken, nicht dauerhaft cachen
+            catch (Exception ex)
+            {
+                code = "";   // Fehler nur im Speicher merken, nicht dauerhaft cachen
+                Log("Geo-Abfrage " + ip + ": " + ex.Message);
+            }
             // Alle Aenderungen an geoCache auf dem UI-Thread (FillFlowGrid liest parallel)
             try
             {
@@ -5765,7 +5772,8 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                         using (SslStream ssl = new SslStream(tcp.GetStream(), false))
                         {
                             ssl.ReadTimeout = 5000; ssl.WriteTimeout = 5000;
-                            ssl.AuthenticateAsClient("stat.ripe.net");
+                            ssl.AuthenticateAsClient("stat.ripe.net", null,
+                                System.Security.Authentication.SslProtocols.Tls12, false);
                             byte[] req = Encoding.ASCII.GetBytes(
                                 "GET /data/whats-my-ip/data.json HTTP/1.1\r\nHost: stat.ripe.net\r\n" +
                                 "Connection: close\r\n\r\n");
