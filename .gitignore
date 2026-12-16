@@ -9,6 +9,7 @@ known_devices.txt
 geo_cache.txt
 verbindungen_*.html
 payload_*.html
+probleme_*.html
 cap_page_debug.html
 capture_page_debug.html
 

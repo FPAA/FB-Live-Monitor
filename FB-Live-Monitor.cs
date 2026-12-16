@@ -2678,6 +2678,7 @@ namespace FbMonitorNative
         private Label lblBoxCompact;
         private TextBox txtLog;
         private Label statusLabel;
+        private ToolTip statusTip;
         private System.Windows.Forms.Timer uiTimer;
         private System.Windows.Forms.Timer searchTimer;
         private Thread worker;
@@ -2710,6 +2711,10 @@ namespace FbMonitorNative
         private DateTime lastBalloon;
         private int heldIssues;
         private TabPage issuesTab;
+        private Form analyseForm;              // Extrafenster: Probleme + Payload
+        private TabControl analyseTabs;
+        private Rectangle savedAnalyseBounds = Rectangle.Empty;
+        private TabPage analysePayloadTab;
         private DataGridView dgPayload;
         private TextBox payloadDetail;
         private TextBox payloadSearch;
@@ -2898,6 +2903,13 @@ namespace FbMonitorNative
                         if (p.Length == 4 && int.TryParse(p[0], out x) && int.TryParse(p[1], out y) &&
                             int.TryParse(p[2], out w) && int.TryParse(p[3], out h)) savedProfileBounds = new Rectangle(x, y, w, h);
                     }
+                    else if (k == "analyse")
+                    {
+                        string[] p = v.Split(';');
+                        int x, y, w, h;
+                        if (p.Length == 4 && int.TryParse(p[0], out x) && int.TryParse(p[1], out y) &&
+                            int.TryParse(p[2], out w) && int.TryParse(p[3], out h)) savedAnalyseBounds = new Rectangle(x, y, w, h);
+                    }
                 }
             }
             catch { }
@@ -2931,7 +2943,9 @@ namespace FbMonitorNative
                     "maximized=" + (WindowState == FormWindowState.Maximized),
                     "lang=" + (Lang.English ? "en" : "de"),
                     "profile=" + savedProfileBounds.X + ";" + savedProfileBounds.Y + ";" +
-                                savedProfileBounds.Width + ";" + savedProfileBounds.Height
+                                savedProfileBounds.Width + ";" + savedProfileBounds.Height,
+                    "analyse=" + savedAnalyseBounds.X + ";" + savedAnalyseBounds.Y + ";" +
+                                savedAnalyseBounds.Width + ";" + savedAnalyseBounds.Height
                 };
                 if (!string.IsNullOrEmpty(boxModel) && cmbIface != null && cmbIface.Items.Count > 0)
                 {
@@ -3127,8 +3141,8 @@ namespace FbMonitorNative
             chkNotify = new CheckBox { AutoSize = false, Width = 66, Checked = notifyEnabled, FlatStyle = FlatStyle.Flat, BackColor = Theme.Bg, ForeColor = Theme.TextColor, Height = 22, Margin = new Padding(2, 2, 2, 2) };
             SetText(chkNotify, "Melden", "Notify");
             ToolTip notifyTip = new ToolTip();
-            SetTip(notifyTip, chkNotify, "Zeigt neue Probleme zusätzlich als Windows-Benachrichtigung neben der Uhr - auch bei minimiertem Fenster. Klick auf die Meldung öffnet die Probleme-Registerkarte.",
-                                          "Shows new issues additionally as a Windows notification near the clock - even when minimized. Clicking it opens the issues tab.");
+            SetTip(notifyTip, chkNotify, "Zeigt neue Probleme zusätzlich als Windows-Benachrichtigung neben der Uhr - auch bei minimiertem Fenster. Klick auf die Meldung öffnet das Analysen-Fenster.",
+                                          "Shows new issues additionally as a Windows notification near the clock - even when minimized. Clicking it opens the analysis window.");
             chkNotify.CheckedChanged += delegate
             {
                 notifyEnabled = chkNotify.Checked;
@@ -3245,7 +3259,27 @@ namespace FbMonitorNative
                 Font = new Font("Segoe UI", 10.5f, FontStyle.Bold),
                 TextAlign = ContentAlignment.MiddleLeft, Margin = new Padding(4, 0, 0, 0)
             };
-            topBar.Controls.Add(statusLabel, 0, 1);
+            // Zweite Zeile: Statusmeldungen + schmaler Analysen-Button unter Start/FB/Info
+            TableLayoutPanel row1 = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = Padding.Empty };
+            row1.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 712));
+            row1.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 202));
+            row1.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            topBar.Controls.Add(row1, 0, 1);
+            row1.Controls.Add(statusLabel, 0, 0);
+            statusTip = new ToolTip();
+            statusTip.SetToolTip(statusLabel, "");
+            Button btnAnalyse = new Button
+            {
+                Text = "Analysen", Dock = DockStyle.Fill, FlatStyle = FlatStyle.Flat,
+                BackColor = Theme.Btn, ForeColor = Theme.TextColor,
+                Margin = new Padding(4, 3, 2, 2), Font = new Font("Segoe UI", 8.5f)
+            };
+            SetText(btnAnalyse, "Analysen", "Analysis");
+            btnAnalyse.Click += delegate { OpenAnalyse(-1); };
+            row1.Controls.Add(btnAnalyse, 1, 0);
+            ToolTip analyseTip = new ToolTip();
+            SetTip(analyseTip, btnAnalyse, "Probleme und Payload ausführlich im eigenen Fenster öffnen.",
+                                         "Open issues and payload in detail in a separate window.");
             SetText(statusLabel, "Bereit", "Ready");
             root.Controls.Add(topBar, 0, 0);
 
@@ -3558,9 +3592,27 @@ namespace FbMonitorNative
             Panel issuePanel = new Panel { Dock = DockStyle.Fill };
             issuePanel.Controls.Add(dgIssues);
             issuePanel.Controls.Add(issueDetail);
+            // Probleme-Export in einer Zeile ueber der Tabelle
+            FlowLayoutPanel itools = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Top, Height = 30, WrapContents = false, BackColor = Theme.Card,
+                Padding = new Padding(2, 3, 2, 2), Margin = Padding.Empty
+            };
+            Button ibtnExport = new Button
+            {
+                FlatStyle = FlatStyle.Flat, Height = 24, Width = 150,
+                BackColor = Theme.Btn, ForeColor = Theme.TextColor, Margin = new Padding(6, 1, 2, 1)
+            };
+            SetText(ibtnExport, "Probleme-Export", "Issues export");
+            SetTip(filterTip, ibtnExport, "Alle erkannten Probleme als HTML-Datei im Rechner-Ordner speichern.",
+                                          "Save all detected issues as an HTML file in the computer folder.");
+            ibtnExport.Click += delegate { ExportProblemeHtml(); };
+            itools.Controls.Add(ibtnExport);
+            issuePanel.Controls.Add(itools);
+            issuePanel.Controls.SetChildIndex(itools, 1);
             tpIssues.Controls.Add(issuePanel);
             SetTip(filterTip, tpIssues, "Erkannte Fehler und Warnungen - neueste zuerst. Rechtsklick: Details, Gerät filtern, Profil, Log, Kopieren.", "Detected errors and warnings - newest first. Right-click: details, device filter, profile, log, copy.");
-            tabs.TabPages.Add(tpIssues);
+            // Probleme und Payload leben jetzt im Analysen-Fenster (schmaler Button unten rechts in der Kopfzeile)
             TabPage tpPayload = new TabPage("Payload") { BackColor = Theme.Card, ForeColor = Theme.TextColor };
             SetText(tpPayload, "Payload", "Payload");
             dgPayload = MakeGrid("Zeit", "Von (Gerät)", "Nach", "Art", "Details", "Warnung", "Redakt.", "Inhalt");
@@ -3639,7 +3691,7 @@ namespace FbMonitorNative
             tpPayload.Controls.Add(payloadPanel);
             SetTip(filterTip, tpPayload, "Klartext-Inhalte erscheinen nur, wenn oben 'Payload' aktiviert ist. Sensible Felder werden entfernt.",
                                          "Plain-text content only appears when 'Payload' is enabled above. Sensitive fields are removed.");
-            tabs.TabPages.Add(tpPayload);
+            analysePayloadTab = tpPayload;
             left.Controls.Add(tabs, 0, 1);
         }
 
@@ -3655,6 +3707,71 @@ namespace FbMonitorNative
                     mainTabs.ItemSize = new Size(w, 24);
             }
             catch { }
+        }
+
+        // Analysen-Fenster: Probleme und Payload ausfuehrlich in einem eigenen Fenster
+        private void EnsureAnalyseForm()
+        {
+            if (analyseForm != null && !analyseForm.IsDisposed) return;
+            Form f = new Form();
+            analyseForm = f;
+            f.Text = Lang.T("Analysen — Probleme & Payload", "Analysis — Issues & Payload");
+            f.Icon = Icon;
+            f.BackColor = Theme.Bg;
+            f.ForeColor = Theme.TextColor;
+            f.Font = new Font("Segoe UI", 9);
+            f.MinimumSize = new Size(760, 480);
+            Rectangle b = savedAnalyseBounds;
+            if (b.Width > 300 && b.Height > 200 && Screen.AllScreens.Any(sc => sc.Bounds.IntersectsWith(b)))
+            {
+                f.StartPosition = FormStartPosition.Manual;
+                f.Bounds = new Rectangle(b.X, b.Y, Math.Max(b.Width, 900), Math.Max(b.Height, 560));
+            }
+            else
+            {
+                f.StartPosition = FormStartPosition.CenterParent;
+                f.Size = new Size(1080, 660);
+            }
+            TabControl t2 = new TabControl { Dock = DockStyle.Fill, BackColor = Theme.Bg };
+            analyseTabs = t2;
+            // Tabs selbst zeichnen (dunkel), wie im Hauptfenster
+            t2.DrawMode = TabDrawMode.OwnerDrawFixed;
+            t2.SizeMode = TabSizeMode.Fixed;
+            t2.Padding = new Point(12, 5);
+            t2.ItemSize = new Size(150, 26);
+            t2.DrawItem += delegate(object sender, DrawItemEventArgs e)
+            {
+                Rectangle r = t2.GetTabRect(e.Index);
+                bool sel = e.Index == t2.SelectedIndex;
+                using (SolidBrush br = new SolidBrush(sel ? Theme.Card : Theme.Bg))
+                    e.Graphics.FillRectangle(br, r);
+                if (e.Index >= 0 && e.Index < t2.TabPages.Count)
+                    TextRenderer.DrawText(e.Graphics, t2.TabPages[e.Index].Text, t2.Font, r,
+                        sel ? Theme.TextColor : Theme.Muted,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            };
+            if (issuesTab != null) t2.TabPages.Add(issuesTab);          // Probleme
+            if (analysePayloadTab != null) t2.TabPages.Add(analysePayloadTab);   // Payload
+            t2.SelectedIndex = 0;
+            f.Controls.Add(t2);
+            Theme.Apply(f);   // Seiten koennen vor dem ersten Oeffnen das Design gewechselt haben
+            f.Load += delegate { Theme.ApplyWindow(f); Theme.ApplyScroll(t2); };
+            f.FormClosing += delegate(object s, FormClosingEventArgs ev)
+            {
+                savedAnalyseBounds = f.WindowState == FormWindowState.Normal ? f.Bounds : f.RestoreBounds;
+                SaveSettings();
+                if (ev.CloseReason == CloseReason.UserClosing) { ev.Cancel = true; f.Hide(); }   // nur ausblenden, Inhalte bleiben
+            };
+        }
+
+        private void OpenAnalyse(int page)
+        {
+            EnsureAnalyseForm();
+            if (page >= 0 && page < analyseTabs.TabPages.Count) analyseTabs.SelectedIndex = page;
+            analyseForm.Text = Lang.T("Analysen — Probleme & Payload", "Analysis — Issues & Payload");
+            analyseForm.Show();
+            analyseForm.Activate();
+            UiTick(this, EventArgs.Empty);   // sofort frisch fuellen
         }
 
         [System.Runtime.InteropServices.DllImport("iphlpapi.dll")]
@@ -3696,6 +3813,19 @@ namespace FbMonitorNative
             if (dnsLabel != null) { dnsLabel.BackColor = Theme.Card; dnsLabel.ForeColor = Theme.Muted; }
             if (txtLog != null) txtLog.BackColor = Theme.Input;
             if (profileForm != null && !profileForm.IsDisposed) profileForm.ApplyTheme();
+            if (analyseForm != null && !analyseForm.IsDisposed)
+            {
+                analyseForm.BackColor = Theme.Bg;
+                analyseForm.ForeColor = Theme.TextColor;
+                Theme.Apply(analyseForm);
+                Theme.ApplyWindow(analyseForm);
+                if (analyseTabs != null)
+                {
+                    analyseTabs.BackColor = Theme.Bg;
+                    Theme.ApplyScroll(analyseTabs);
+                }
+                analyseForm.Invalidate(true);
+            }
         }
 
         private void ApplyIfaceList(string[] list)
@@ -3777,7 +3907,13 @@ namespace FbMonitorNative
             catch (Exception ex) { Status(Lang.T("Export fehlgeschlagen: ", "Export failed: ") + ex.Message); }
         }
 
-        // Redigierte Payload-Eintraege als HTML (hell/dunkel je nach Design)
+        // Redigierte Payload-Eintraege als HTML-Karten (hell/dunkel je nach Design)
+        private static string CellText(DataGridViewRow r, int i)
+        {
+            object v = r.Cells[i].FormattedValue ?? r.Cells[i].Value;
+            return v == null ? "" : v.ToString();
+        }
+
         private void ExportPayloadHtml()
         {
             try
@@ -3785,52 +3921,111 @@ namespace FbMonitorNative
                 string dir = Path.GetDirectoryName(settingsPath);
                 string path = Path.Combine(dir, "payload_" + DateTime.Now.ToString("yyyyMMdd_HHmmss", De) + ".html");
                 StringBuilder h = new StringBuilder();
-                h.AppendLine("<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\">");
-                h.AppendLine("<title>FBLM - " + Lang.T("Payload", "Payload") + "</title>");
                 string bg = Theme.Light ? "#f5f7fa" : "#0b1524";
                 string fg = Theme.Light ? "#1e293b" : "#e8f0fc";
+                string card = Theme.Light ? "#ffffff" : "#101e31";
                 string border = Theme.Light ? "#cbd5e1" : "#26405c";
-                string thBg = Theme.Light ? "#e7edf4" : "#16283f";
-                string even = Theme.Light ? "#ffffff" : "#101e31";
-                h.AppendLine("<style>body{font-family:'Segoe UI',Arial;background:" + bg + ";color:" + fg + ";margin:20px}" +
-                             "table{border-collapse:collapse;width:100%}th,td{border:1px solid " + border + ";padding:5px;text-align:left;vertical-align:top}" +
-                             "th{background:" + thBg + "}tr:nth-child(even){background:" + even + "}" +
-                             "pre{white-space:pre-wrap;word-break:break-word;font-family:Consolas,monospace;margin:0;font-size:12px}" +
-                             ".w{color:#dc2626;font-weight:bold}</style></head><body>");
-                h.AppendLine("<h2>FBLM - " + Lang.T("Payload", "Payload") + " - " +
-                             DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss", De) + "</h2>");
-                h.AppendLine("<p>" + WebUtility.HtmlEncode(Lang.T(
-                    "Sensible Felder sind automatisch entfernt (Spalte Redakt.). Nichts wurde geloggt oder gespeichert.",
-                    "Sensitive fields are removed automatically (Redact. column). Nothing was logged or stored.")) + "</p>");
+                string accent = Theme.Light ? "#e7edf4" : "#16283f";
+                string muted = Theme.Light ? "#5b6b7f" : "#8fa8c7";
+                h.AppendLine("<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\">");
+                h.AppendLine("<title>FBLM - " + Lang.T("Payload", "Payload") + "</title>");
+                h.AppendLine("<style>body{font-family:'Segoe UI',Arial;background:" + bg + ";color:" + fg +
+                             ";margin:24px auto;max-width:1080px;line-height:1.45}" +
+                             "h2{margin:0 0 4px 0;font-size:20px}" +
+                             ".sum{color:" + muted + ";margin:6px 0 20px 0;font-size:13px}" +
+                             ".card{background:" + card + ";border:1px solid " + border + ";border-radius:10px;" +
+                             "margin:0 0 16px 0;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.12)}" +
+                             ".head{background:" + accent + ";padding:8px 16px;font-size:14px;border-bottom:1px solid " + border + "}" +
+                             ".art{display:inline-block;padding:1px 10px;margin-left:8px;border-radius:10px;font-size:12px;font-weight:bold;" +
+                             "border:1px solid " + border + ";background:" + bg + "}" +
+                             ".warn{color:#dc2626;font-weight:bold;font-size:13px;margin-left:10px}" +
+                             ".meta{color:" + muted + ";padding:7px 16px 0 16px;font-size:12px}" +
+                             ".det{padding:2px 16px 9px 16px;font-size:13px}" +
+                             "pre{white-space:pre-wrap;word-break:break-word;font-family:Consolas,monospace;font-size:12px;" +
+                             "margin:0;padding:10px 16px 12px 16px;border-top:1px dashed " + border + "}" +
+                             "</style></head><body>");
+                h.AppendLine("<h2>FBLM - " + Lang.T("Payload", "Payload") + "</h2>");
+                h.AppendLine("<p class=\"sum\">" + WebUtility.HtmlEncode(
+                    DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss", De) + " · " + Lang.T(
+                    "Sensible Felder sind entfernt (Zähler bei Redakt.). Nichts wurde geloggt oder gespeichert.",
+                    "Sensitive fields are removed (count at Redact.). Nothing was logged or stored.")) + "</p>");
                 if (dgPayload.Rows.Count == 0)
                 {
-                    h.AppendLine("<p>" + WebUtility.HtmlEncode(Lang.T(
-                        "Keine Einträge - ist 'Payload' oben aktiviert?", "No entries - is 'Payload' enabled above?")) + "</p>");
+                    h.AppendLine("<p class=\"sum\">" + WebUtility.HtmlEncode(Lang.T(
+                        "Keine Einträge — ist 'Payload' oben aktiviert?", "No entries - is 'Payload' enabled above?")) + "</p>");
                 }
-                h.AppendLine("<table><tr>");
-                foreach (DataGridViewColumn c in dgPayload.Columns)
-                    h.Append("<th>").Append(WebUtility.HtmlEncode(c.HeaderText)).Append("</th>");
-                h.AppendLine("</tr>");
                 foreach (DataGridViewRow r in dgPayload.Rows)
                 {
                     string[] tag = r.Tag as string[];
-                    h.Append("<tr>");
-                    for (int i = 0; i < dgPayload.Columns.Count; i++)
-                    {
-                        object v = r.Cells[i].FormattedValue ?? r.Cells[i].Value;
-                        string s = v == null ? "" : v.ToString();
-                        if (i == dgPayload.Columns.Count - 1 && tag != null && tag.Length > 1)
-                            h.Append("<td><pre>").Append(WebUtility.HtmlEncode(tag[1])).Append("</pre></td>");
-                        else if (i == 5 && s.Length > 0)
-                            h.Append("<td class=\"w\">").Append(WebUtility.HtmlEncode(s)).Append("</td>");
-                        else
-                            h.Append("<td>").Append(WebUtility.HtmlEncode(s)).Append("</td>");
-                    }
-                    h.AppendLine("</tr>");
+                    string von = CellText(r, 1), nach = CellText(r, 2), art = CellText(r, 3),
+                            det = CellText(r, 4), warn = CellText(r, 5), red = CellText(r, 6);
+                    h.Append("<div class=\"card\"><div class=\"head\"><b>")
+                     .Append(WebUtility.HtmlEncode(von)).Append(" → ").Append(WebUtility.HtmlEncode(nach)).Append("</b>");
+                    if (art.Length > 0) h.Append("<span class=\"art\">").Append(WebUtility.HtmlEncode(art)).Append("</span>");
+                    if (warn.Length > 0) h.Append("<span class=\"warn\">⚠ ").Append(WebUtility.HtmlEncode(warn)).Append("</span>");
+                    h.Append("</div>");
+                    StringBuilder meta = new StringBuilder(CellText(r, 0));
+                    if (red.Length > 0) meta.Append(" · ").Append(Lang.T("Redaktionen", "Redactions")).Append(": ").Append(red);
+                    h.Append("<div class=\"meta\">").Append(WebUtility.HtmlEncode(meta.ToString())).Append("</div>");
+                    if (det.Length > 0) h.Append("<div class=\"det\">").Append(WebUtility.HtmlEncode(det)).Append("</div>");
+                    string content = tag != null && tag.Length > 1 ? tag[1] : "";
+                    if (content.Length > 0) h.Append("<pre>").Append(WebUtility.HtmlEncode(content)).Append("</pre>");
+                    h.AppendLine("</div>");
                 }
-                h.AppendLine("</table></body></html>");
+                h.AppendLine("</body></html>");
                 File.WriteAllText(path, h.ToString(), Encoding.UTF8);
                 Status(Lang.T("Payload-Export gespeichert: ", "Payload export saved: ") + path);
+            }
+            catch (Exception ex) { Status(Lang.T("Export fehlgeschlagen: ", "Export failed: ") + ex.Message); }
+        }
+
+        // Erkannte Probleme als HTML (hell/dunkel je nach Design)
+        private void ExportProblemeHtml()
+        {
+            try
+            {
+                string dir = Path.GetDirectoryName(settingsPath);
+                string path = Path.Combine(dir, "probleme_" + DateTime.Now.ToString("yyyyMMdd_HHmmss", De) + ".html");
+                StringBuilder h = new StringBuilder();
+                string bg = Theme.Light ? "#f5f7fa" : "#0b1524";
+                string fg = Theme.Light ? "#1e293b" : "#e8f0fc";
+                string card = Theme.Light ? "#ffffff" : "#101e31";
+                string border = Theme.Light ? "#cbd5e1" : "#26405c";
+                string accent = Theme.Light ? "#e7edf4" : "#16283f";
+                string muted = Theme.Light ? "#5b6b7f" : "#8fa8c7";
+                h.AppendLine("<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\">");
+                h.AppendLine("<title>FBLM - " + Lang.T("Probleme", "Issues") + "</title>");
+                h.AppendLine("<style>body{font-family:'Segoe UI',Arial;background:" + bg + ";color:" + fg +
+                             ";margin:24px auto;max-width:1080px;line-height:1.45}" +
+                             "h2{margin:0 0 4px 0;font-size:20px}" +
+                             ".sum{color:" + muted + ";margin:6px 0 20px 0;font-size:13px}" +
+                             ".card{background:" + card + ";border:1px solid " + border + ";border-radius:10px;" +
+                             "margin:0 0 12px 0;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.12)}" +
+                             ".head{background:" + accent + ";padding:7px 16px;font-size:13px;border-bottom:1px solid " + border + "}" +
+                             ".art{display:inline-block;padding:1px 10px;margin-right:8px;border-radius:10px;font-size:12px;font-weight:bold;" +
+                             "border:1px solid " + border + ";background:" + bg + "}" +
+                             ".msg{padding:9px 16px 11px 16px;font-size:13.5px;white-space:pre-wrap;word-break:break-word}" +
+                             "</style></head><body>");
+                h.AppendLine("<h2>FBLM - " + Lang.T("Probleme", "Issues") + "</h2>");
+                h.AppendLine("<p class=\"sum\">" + WebUtility.HtmlEncode(
+                    DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss", De) + " · " +
+                    issues.Count + " " + Lang.T("Einträge", "entries")) + "</p>");
+                if (issues.Count == 0)
+                    h.AppendLine("<p class=\"sum\">" + WebUtility.HtmlEncode(Lang.T(
+                        "Keine Probleme erkannt", "No issues detected")) + "</p>");
+                for (int i = issues.Count - 1; i >= 0; i--)
+                {
+                    string[] it = issues[i];
+                    string artCss = it[1] == "Fehler" ? "color:#dc2626;font-weight:bold" : "color:#d09922;font-weight:bold";
+                    h.Append("<div class=\"card\"><div class=\"head\"><span class=\"art\" style=\"").Append(artCss)
+                     .Append("\">").Append(WebUtility.HtmlEncode(Lang.Art(it[1]))).Append("</span>")
+                     .Append(WebUtility.HtmlEncode(it[0])).Append("</div>");
+                    h.Append("<div class=\"msg\">").Append(WebUtility.HtmlEncode(it[2])).Append("</div>");
+                    h.AppendLine("</div>");
+                }
+                h.AppendLine("</body></html>");
+                File.WriteAllText(path, h.ToString(), Encoding.UTF8);
+                Status(Lang.T("Probleme-Export gespeichert: ", "Issues export saved: ") + path);
             }
             catch (Exception ex) { Status(Lang.T("Export fehlgeschlagen: ", "Export failed: ") + ex.Message); }
         }
@@ -5185,13 +5380,14 @@ Unter dem Verbindungs-Fenster stehen der Protokoll-Balken, die Prozent-Verteilun
 • Klick auf einen Spaltenkopf sortiert; ein Pfeil zeigt die Richtung, nochmal klicken kehrt sie um. Sortierung und Scrollposition bleiben beim Aktualisieren erhalten.
 • HTML-Export speichert die Verbindungen und die Prozent-Verteilung als HTML-Datei im Rechner-Unterordner (nur lokal).
 • Namen und Hersteller kommen automatisch aus der Box, aus DHCP-Hostnamen, aus DNS-Antworten (IP → Domain) oder aus der lokal gespeicherten Zuordnung — eine manuelle Eingabe ist nicht nötig.
-• Schalter Payload (standardmäßig aus): zeigt im Register Payload Klartext von DNS, HTTP, MQTT und NTP. Zu jedem Eintrag stehen Art, Details (z. B. Query-Typ und Antwort-IPs bei DNS, Methode/Status/Server bei HTTP, MQTT-Topic, NTP-Version), Warnungen (NXDOMAIN, DNS-Tunnel-Verdacht, Basic-Auth oder Zugangsdaten im Klartext, WebSocket) und die Anzahl entfernter sensibler Felder. Das Suchfeld filtert nach Gerät, Ziel, Art oder Stichwort; der Payload-Export speichert alles redigiert als HTML-Datei im Rechner-Unterordner. Cookies, Tokens und Passwörter werden automatisch entfernt; es wird nichts geloggt. TLS-Inhalte bleiben verschlüsselt und werden nicht angezeigt.
+• Schalter Payload (standardmäßig aus): zeigt im Analysen-Fenster das Register Payload mit Klartext von DNS, HTTP, MQTT und NTP. Zu jedem Eintrag stehen Art, Details (z. B. Query-Typ und Antwort-IPs bei DNS, Methode/Status/Server bei HTTP, MQTT-Topic, NTP-Version), Warnungen (NXDOMAIN, DNS-Tunnel-Verdacht, Basic-Auth oder Zugangsdaten im Klartext, WebSocket) und die Anzahl entfernter sensibler Felder. Das Suchfeld filtert nach Gerät, Ziel, Art oder Stichwort; der Payload-Export speichert alles redigiert als HTML-Datei im Rechner-Unterordner. Cookies, Tokens und Passwörter werden automatisch entfernt; es wird nichts geloggt. TLS-Inhalte bleiben verschlüsselt und werden nicht angezeigt.
 
 UNTEN LINKS
 Pro Gerät = jedes Gerät mit Hersteller und Paketanzahl. Spaltenbreiten können mit der Maus angepasst werden; der System-Hinweis steht im Geräteprofil. «Zufalls-MAC» kennzeichnet Geräte im Privatsphäre-Modus. Doppelklick öffnet das Geräteprofil. Log = Ereignisse und Fehler.
 GERÄTEPROFIL (Doppelklick auf ein Gerät in Verbindungen oder Pro Gerät)
 Zeigt live: Name, IP, MAC, Hersteller, vermutetes System, Status (aktiv/Leerlauf/inaktiv), erster und letzter Kontakt, Pakete, Volumen, aktuelle Rate, Inhalte-Kategorien, erkannte Dienste (mDNS/SSDP) und genutzte DNS-Server. Zusätzlich: HTTP-User-Agent und Statuscodes, HTTP-Server-Header von Geräten im Netz, TCP-Kennzahlen (SYN/SYN-ACK/RST/SYN erneut/ohne Antwort), TLS-JA3-Fingerprint mit TLS-Version/ALPN/GREASE, DHCP-Lease mit Router/DNS/Domäne/Client-ID sowie Broadcast-/Multicast-Last (auch mDNS/SSDP-Pakete). Darunter stehen alle Ziele (nicht nur die größten) mit aufgelöstem Namen bzw. Domain, Ziel-IP, Kategorie, Protokoll, Upload, Download, Paketanzahl, Land (Flagge) und letztem Kontakt — sortierbar und per Spaltenzug breitenverstellbar. Über der Zieltabelle zeigt ein kleines Chart den Aktivitätsverlauf des Geräts (2-Sekunden-Fenster). Rechtsklick auf ein Ziel öffnet ein Menü: die IP im Standardbrowser suchen (Standard: DuckDuckGo, Suchdienst in der INI unter [Search] einstellbar), `http://IP` öffnen oder die IP kopieren. Fensterposition und -größe werden gespeichert; das Profil folgt dem hellen/dunklen Design.
-Probleme = gesammelte Fehler und Warnungen (neueste zuerst), farblich nach Schwere. Rechtsklick auf eine Meldung zeigt Details (Gerät, Fakten, passende Verbindungen, Log-Auszug), filtert das Gerät, öffnet sein Profil, springt ins Log oder kopiert die Meldung. Auch auffällige Pakete werden gemeldet: ICMP nicht erreichbar/Redirect/Zeitüberschreitung sowie DNS-Fehler (z. B. NXDOMAIN). DoH-/DoT-Hinweise zeigen, wenn ein Gerät verschlüsseltes DNS an einen externen Anbieter richtet — je Gerät und Ziel nur einmal. Ein MAC-Wechsel bei derselben IP (etwa durch Zufalls-MAC) wird ebenfalls als Hinweis gemeldet. Weitere Hinweise: Portscan (viele Ports in 10 Sekunden), SYN ohne SYN-ACK, RST ohne Verbindung, HTTP-5xx-Fehler und ein zweiter DHCP-Server im Netz. Die kompakten Box-Daten stehen oben rechts. Ist oben 'Melden' aktiviert, erscheint jedes neue Problem zusätzlich als Windows-Benachrichtigung neben der Uhr — auch bei minimiertem Fenster; ein Klick auf die Meldung öffnet diese Registerkarte.
+ANALYSEN-FENSTER (schmaler Button „Analysen“ unter den Buttons Start/FB/Info; auch per Klick auf eine Windows-Benachrichtigung): eigene große Ansicht mit den Registern Probleme und Payload — alles ausführlich auf einem Blick. Position und Größe werden gespeichert, das Fenster folgt dem hellen/dunklen Design.
+Probleme = gesammelte Fehler und Warnungen (neueste zuerst), farblich nach Schwere. Rechtsklick auf eine Meldung zeigt Details (Gerät, Fakten, passende Verbindungen, Log-Auszug), filtert das Gerät, öffnet sein Profil, springt ins Log oder kopiert die Meldung. Der Probleme-Export speichert alle Meldungen als HTML-Datei im Rechner-Unterordner. Auch auffällige Pakete werden gemeldet: ICMP nicht erreichbar/Redirect/Zeitüberschreitung sowie DNS-Fehler (z. B. NXDOMAIN). DoH-/DoT-Hinweise zeigen, wenn ein Gerät verschlüsseltes DNS an einen externen Anbieter richtet — je Gerät und Ziel nur einmal. Ein MAC-Wechsel bei derselben IP (etwa durch Zufalls-MAC) wird ebenfalls als Hinweis gemeldet. Weitere Hinweise: Portscan (viele Ports in 10 Sekunden), SYN ohne SYN-ACK, RST ohne Verbindung, HTTP-5xx-Fehler und ein zweiter DHCP-Server im Netz. Ist oben 'Melden' aktiviert, erscheint jedes neue Problem zusätzlich als Windows-Benachrichtigung neben der Uhr — auch bei minimiertem Fenster; ein Klick auf die Meldung öffnet das Analysen-Fenster mit der Register Probleme.
 
 TRAFFIC ÜBER ZEIT
 Der Chart links oben zeigt den Datenverkehr der letzten zwei Minuten (2-Sekunden-Intervalle) als Fläche; unten stehen Start- und Endzeit, oben rechts die Spitze im Zeitfenster.",
@@ -5300,13 +5496,14 @@ Below the connections are the protocol bar, the percentage distribution and the 
 • Click a column header to sort; click again to reverse. Sorting and scroll position survive updates.
 • HTML export saves the connections and the percentage distribution as an HTML file in the computer subfolder (local only).
 • Names and vendors come from the box, DHCP host names, DNS answers (IP to domain) or local storage - no manual entry needed.
-• Payload switch (off by default): shows plain text from DNS, HTTP, MQTT and NTP in the Payload tab. Each entry has a type, details (e.g. query type and answer IPs for DNS, method/status/server for HTTP, MQTT topic, NTP version), warnings (NXDOMAIN, DNS tunnelling suspicion, basic auth or credentials in clear text, WebSocket) and the number of removed sensitive fields. The search box filters by device, target, type or keyword; the payload export saves everything redacted as an HTML file in the computer subfolder. Cookies, tokens and passwords are removed; nothing is logged. TLS content stays encrypted and is not shown.
+• Payload switch (off by default): shows the Payload tab in the analysis window with plain text from DNS, HTTP, MQTT and NTP. Each entry has a type, details (e.g. query type and answer IPs for DNS, method/status/server for HTTP, MQTT topic, NTP version), warnings (NXDOMAIN, DNS tunnelling suspicion, basic auth or credentials in clear text, WebSocket) and the number of removed sensitive fields. The search box filters by device, target, type or keyword; the payload export saves everything redacted as an HTML file in the computer subfolder. Cookies, tokens and passwords are removed; nothing is logged. TLS content stays encrypted and is not shown.
 
 BOTTOM LEFT
 Per device = each device with vendor and packet count. Column widths are adjustable; the system hint is in the device profile. «Random MAC» marks privacy mode. Double-click opens the device profile. Log = events and errors.
 DEVICE PROFILE (double-click a device in Connections or Per device)
 Shows live: name, IP, MAC, vendor, suspected system, status, first and last contact, packets, volume, current rate, content categories, detected services and DNS servers. Also HTTP user agent/status codes, HTTP server headers of devices in the network, TCP counters (SYN/SYN-ACK/RST/retries/no reply), TLS JA3 fingerprint with version/ALPN/GREASE, DHCP lease with router/DNS/domain/client ID and broadcast/multicast load. Below are ALL destinations with resolved name/domain, IP, category, protocol, upload, download, packets, country (flag) and last contact - sortable and resizable. A small chart above the destination table shows the device activity over time (2-second intervals). Right-click a destination: search the IP in the default browser (DuckDuckGo by default, configurable under [Search] in the INI), open http://IP or copy the IP. Window position and size are saved; the profile follows the light/dark theme.
-Issues = collected errors and warnings (newest first), coloured by severity. Right-click an issue shows details (device, facts, related connections, log excerpt), filters the device, opens its profile, jumps to the log or copies the message. Unusual packets are reported too: ICMP unreachable/redirect/time exceeded and DNS errors (e.g. NXDOMAIN). DoH/DoT hints show encrypted DNS at an external provider - once per device and target. MAC changes on the same IP, port scans (many ports in 10 seconds), SYN without SYN-ACK, RST without connection, HTTP 5xx errors and a second DHCP server are reported as well. Compact box data is at the top right. With 'Notify' enabled in the header, every new issue also appears as a Windows notification near the clock - even when minimized; clicking the message opens this tab.
+ANALYSIS WINDOW (narrow 'Analysis' button below the Start/FB/Info buttons; also via clicking a Windows notification): a large separate view with the Issues and Payload tabs - everything in detail at a glance. Position and size are saved, the window follows the light/dark theme.
+Issues = collected errors and warnings (newest first), coloured by severity. Right-click an issue shows details (device, facts, related connections, log excerpt), filters the device, opens its profile, jumps to the log or copies the message. The issues export saves all messages as an HTML file in the computer subfolder. Unusual packets are reported too: ICMP unreachable/redirect/time exceeded and DNS errors (e.g. NXDOMAIN). DoH/DoT hints show encrypted DNS at an external provider - once per device and target. MAC changes on the same IP, port scans (many ports in 10 seconds), SYN without SYN-ACK, RST without connection, HTTP 5xx errors and a second DHCP server are reported as well. With 'Notify' enabled in the header, every new issue also appears as a Windows notification near the clock - even when minimized; clicking the message opens the analysis window on the Issues tab.
 
 TRAFFIC OVER TIME
 The chart at the top left shows traffic of the last two minutes (2-second intervals) as an area; start and end times are at the bottom, the peak at the top right.",
@@ -5860,7 +6057,7 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
             Show();
             Activate();
-            if (issuesTab != null && mainTabs != null) mainTabs.SelectedTab = issuesTab;
+            if (issuesTab != null) OpenAnalyse(0);
         }
 
         // Mitschnitt-Seite der Box im Browser: mit der aktiven SID ist man dort schon angemeldet
@@ -6038,7 +6235,9 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
 
         private void SetStatus(string text)
         {
-            statusLabel.Text = text;
+            if (statusTip != null) statusTip.SetToolTip(statusLabel, text);
+            string shown = text.Length > 92 ? text.Substring(0, 89) + "..." : text;
+            statusLabel.Text = shown;
             try { statusLabel.Refresh(); Application.DoEvents(); } catch { }
         }
     }
