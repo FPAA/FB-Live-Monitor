@@ -21,7 +21,7 @@ Native Windows-App zur **Live-Überwachung des FRITZBox-Netzwerkverkehrs**: Welc
 - **Analysen-Fenster:** Probleme und Payload ausführlich im eigenen Fenster (schmaler „Analysen"-Button unter Start/FB/Info), inklusive Payload-Export und Probleme-Export; Position und Größe werden gespeichert
 - **Payload-Analyse (optional):** Klartext von DNS, HTTP, MQTT und NTP mit Details (Query-Typ und Antwort-IPs, Methode/Status/Content-Type/Server, MQTT-Topic, NTP-Version), Warnungen (NXDOMAIN, DNS-Tunnel-Verdacht, Basic-Auth oder Zugangsdaten im Klartext, WebSocket) und Redaktions-Zähler; Payload-Suche und eigener HTML-Export. Standardmäßig aus, sensible Felder werden automatisch entfernt, nie geloggt
 - **Oberfläche:** dunkel/hell, Deutsch/Englisch, Kompakt-Infos zur Box in der Kopfleiste
-- **Datenschutz zuerst:** alles passiv, keine Passwörter/SIDs in Logs, Runtime-Daten nur lokal im Rechner-Ordner, GeoIP optional (nur öffentliche Ziel-IP an ip-api.com), Payload-Anzeige standardmäßig aus und redigiert, nie geloggt
+- **Datenschutz zuerst:** alles passiv, keine Passwörter/SIDs in Logs, Runtime-Daten nur lokal im Rechner-Ordner, GeoIP optional (nur öffentliche Ziel-IP an RIPEstat, EU/HTTPS), Payload-Anzeige standardmäßig aus und redigiert, nie geloggt
 
 ## Voraussetzungen
 
@@ -62,7 +62,7 @@ Die INI kann nach Bedarf angepasst werden (z. B. eigene Kategorien oder ein ande
 
 ## Datenschutz
 
-Passive Beobachtung des eigenen Heimnetzes. Es gibt keinen Proxy, keinen Webserver, keine Cloud. Laufzeitdateien (Log, Namen, Cache) liegen ausschließlich lokal im Ordner mit dem Rechnernamen. Nur wenn **GeoIP** aktiviert ist, wird die öffentliche Ziel-IP an ip-api.com gesendet.
+Passive Beobachtung des eigenen Heimnetzes. Es gibt keinen Proxy, keinen Webserver, keine Cloud. Laufzeitdateien (Log, Namen, Cache) liegen ausschließlich lokal im Ordner mit dem Rechnernamen. Nur wenn **GeoIP** aktiviert ist, wird die öffentliche Ziel-IP verschlüsselt an RIPEstat (RIPE NCC, Niederlande) gesendet.
 
 ## Rechtlicher Hinweis
 
@@ -86,7 +86,7 @@ Your FB can capture all data packets in Wireshark format for diagnostic purposes
 - Search, per-device filter and HTML export in one toolbar row; dark/light theme, German/English UI
 - Analysis window: issues and payload in detail in a separate window (narrow button below Start/FB/Info), including payload and issues export; position and size are saved
 - Optional payload analysis: plain text from DNS, HTTP, MQTT and NTP with details (query type and answer IPs, method/status/content-type/server, MQTT topic, NTP version), warnings (NXDOMAIN, DNS tunnelling suspicion, basic auth or credentials in clear text, WebSocket) and redaction counters; payload search and its own HTML export. Off by default, sensitive fields removed automatically, never logged
-- Privacy first: fully passive, passwords/SIDs never logged, runtime files stay local, GeoIP optional (public destination IP only, ip-api.com), payload view off by default and redacted
+- Privacy first: fully passive, passwords/SIDs never logged, runtime files stay local, GeoIP optional (public destination IP only, sent via HTTPS to RIPEstat in the EU), payload view off by default and redacted
 - The **FB** button next to **Start** opens the box's capture page in your browser — already logged in when a session is active (SID in the URL, local only); right-click offers the classic page as well
 
 **Requirements:** Windows 10/11, .NET Framework 4 (built into Windows), FRITZBox with recent FRITZOS, box password (never stored).

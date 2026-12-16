@@ -16,6 +16,8 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Security;
+using System.Net.Sockets;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -3195,8 +3197,8 @@ namespace FbMonitorNative
             chkGeo = new CheckBox { AutoSize = false, Width = 66, Checked = geoEnabled, FlatStyle = FlatStyle.Flat, BackColor = Theme.Bg, ForeColor = Theme.TextColor, Height = 22, Margin = new Padding(2, 2, 2, 2) };
             SetText(chkGeo, "GeoIP", "GeoIP");
             ToolTip geoTip = new ToolTip();
-            SetTip(geoTip, chkGeo, "Fragt zu öffentlichen Ziel-IPs den Ländercode ab (ip-api.com). IPs gehen an einen externen Dienst. Ergebnisse werden lokal gecacht.",
-                                    "Looks up country codes for public destination IPs (ip-api.com). IPs go to an external service. Results are cached locally.");
+            SetTip(geoTip, chkGeo, "Fragt zu öffentlichen Ziel-IPs den Ländercode ab (RIPEstat, EU/HTTPS). Nur die Ziel-IP geht an den Dienst; Ergebnisse werden lokal gecacht.",
+                                    "Looks up country codes for public destination IPs (RIPEstat, EU/HTTPS). Only the target IP goes to the service; results are cached locally.");
             chkGeo.CheckedChanged += delegate { geoEnabled = chkGeo.Checked; SaveSettings(); };
             chkPayload = new CheckBox { AutoSize = false, Width = 72, Checked = payloadEnabled, FlatStyle = FlatStyle.Flat, BackColor = Theme.Bg, ForeColor = Theme.TextColor, Height = 22, Margin = new Padding(2, 2, 2, 2) };
             SetText(chkPayload, "Payload", "Payload");
@@ -5383,13 +5385,15 @@ namespace FbMonitorNative
             string code = null;
             try
             {
-                HttpWebRequest r = (HttpWebRequest)WebRequest.Create("http://ip-api.com/json/" + ip + "?fields=status,countryCode");
+                // RIPEstat (RIPE NCC, NL) - HTTPS, kein Key, kein Tageslimit
+                HttpWebRequest r = (HttpWebRequest)WebRequest.Create(
+                    "https://stat.ripe.net/data/geoloc/data.json?resource=" + Uri.EscapeDataString(ip));
                 r.Timeout = 5000; r.ReadWriteTimeout = 5000; r.Proxy = null;
                 using (HttpWebResponse resp = (HttpWebResponse)r.GetResponse())
                 using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
                 {
                     string json = sr.ReadToEnd();
-                    Match m = Regex.Match(json, "\"countryCode\":\"([A-Z]{2})\"");
+                    Match m = Regex.Match(json, "\"country\":\"([A-Z]{2})\"");
                     code = m.Success ? m.Groups[1].Value : "";
                 }
             }
@@ -5529,7 +5533,7 @@ Box gesperrt? Zu viele Fehlversuche sperren die Box kurzzeitig. Die App wartet u
 
 Kein Gerätename? Die Box kennt das Gerät nicht unter dieser IP oder Reverse-DNS liefert nichts (bei IoT-Geräten und Handys üblich). Einfach Doppelklick auf das Gerät und einen Namen vergeben - der bleibt dauerhaft gespeichert.
 
-Land fehlt? ip-api.com erlaubt nur etwa 45 Anfragen pro Minute. Die App fragt gedrosselt und versucht fehlgeschlagene IPs nach 90 Sekunden erneut. Erfolge werden gecacht.
+Land fehlt? RIPEstat (RIPE NCC, Niederlande) liefert den Ländercode verschlüsselt per HTTPS. Die App fragt gedrosselt und versucht fehlgeschlagene IPs nach 90 Sekunden erneut. Erfolge werden gecacht.
 
 EINSCHRÄNKUNGEN - Boxmodell und Firmware
 Der Mitschnitt nutzt den Endpunkt /cgi-bin/capture_notimeout und die Anmeldung ueber login_sid.lua?version=2 (PBKDF2). Beides bieten vor allem neuere FRITZOS-Versionen. Bei aelterer Firmware oder anderen Modellen koennen die Endpunkte fehlen oder anders heissen; die App probt mehrere Varianten und meldet im Register Probleme, wenn kein Stream zustande kommt.
@@ -5540,7 +5544,7 @@ Payload, HTTP-User-Agent, JA3 und TLS-SNI setzen unverschluesselte Header/Handsh
 
 @"Kein Proxy, kein Webserver, kein Browser: Die EXE verbindet sich direkt mit der FRITZBox.
 
-An ip-api.com geht ausschließlich die öffentliche Ziel-IP (und die eigene Absender-IP, die das Internet ohnehin sieht). Kein Passwort, keine lokalen IPs, keine Gerätenamen, keine Domains, keine Ports.
+An RIPEstat (EU, HTTPS) geht ausschließlich die öffentliche Ziel-IP (und die eigene Absender-IP, die das Internet ohnehin sieht). Kein Passwort, keine lokalen IPs, keine Gerätenamen, keine Domains, keine Ports.
 Abschaltbar über die Checkbox GeoIP (online). Alle Daten und Auswertungen bleiben lokal im Programmordner.
 
 Das Box-Passwort wird nie gespeichert oder geschrieben; die Sitzungskennung (SID) bleibt nur im Arbeitsspeicher. Das Protokoll (fritz_monitor.log) enthält nur Ereignisse und Fehler - keine Passwörter, keine Sitzungskennung, keine Verbindungsdaten oder Gerätelisten. Payload-Inhalte landen ebenfalls nie in einer Datei.
@@ -5645,7 +5649,7 @@ Box locked? Too many failed attempts lock the box briefly. The app waits and ret
 
 No device name? The box does not know the device under this IP or reverse DNS returns nothing (common with IoT devices and phones). Double-click the device to assign a name - it is stored permanently.
 
-No country? ip-api.com allows about 45 requests per minute. The app throttles requests and retries failed IPs after 90 seconds. Successful lookups are cached.
+No country? RIPEstat (RIPE NCC, Netherlands) returns the country code over HTTPS. The app throttles requests and retries failed IPs after 90 seconds. Successful lookups are cached.
 
 LIMITATIONS - box model and firmware
 Capture uses the /cgi-bin/capture_notimeout endpoint and login via login_sid.lua?version=2 (PBKDF2). Both are offered mainly by newer FRITZOS versions. Older firmware or other models may lack these endpoints or use different ones; the app tries several variants and reports failure in the Issues tab.
@@ -5656,7 +5660,7 @@ Payload, HTTP user agent, JA3 and TLS-SNI require unencrypted headers/handshakes
 
 @"No proxy, no web server, no browser: the EXE connects directly to the FRITZBox.
 
-Only the public destination IP (and your own sender IP, which the internet sees anyway) is sent to ip-api.com. No password, no local IPs, no device names, no domains, no ports.
+Only the public destination IP (and your own sender IP, which the internet sees anyway) is sent to RIPEstat (EU, HTTPS). No password, no local IPs, no device names, no domains, no ports.
 Disable it with the GeoIP checkbox (online). All data and analysis stays local in the program folder.
 
 The box password is never stored or written; the session ID (SID) stays in memory only. The log (fritz_monitor.log) contains only events and errors - no passwords, no session ID, no connection data or device lists. Payload content never lands in a file.
@@ -5750,13 +5754,28 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                 string ip = null;
                 try
                 {
-                    HttpWebRequest r = (HttpWebRequest)WebRequest.Create("http://ip-api.com/json/?fields=query");
-                    r.Timeout = 5000; r.ReadWriteTimeout = 5000; r.Proxy = null;
-                    using (HttpWebResponse resp = (HttpWebResponse)r.GetResponse())
-                    using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                    // IPv4 bevorzugen und TLS korrekt gegen stat.ripe.net validieren.
+                    // Kein ServicePoint-Bind: der wird von allen RIPEstat-Requests geteilt.
+                    IPAddress dest = Dns.GetHostAddresses("stat.ripe.net")
+                        .First(a => a.AddressFamily == AddressFamily.InterNetwork);
+                    using (TcpClient tcp = new TcpClient())
                     {
-                        Match m = Regex.Match(sr.ReadToEnd(), "\"query\":\"([^\"]+)\"");
-                        if (m.Success) ip = m.Groups[1].Value;
+                        tcp.ReceiveTimeout = 5000; tcp.SendTimeout = 5000;
+                        tcp.Connect(dest, 443);
+                        using (SslStream ssl = new SslStream(tcp.GetStream(), false))
+                        {
+                            ssl.ReadTimeout = 5000; ssl.WriteTimeout = 5000;
+                            ssl.AuthenticateAsClient("stat.ripe.net");
+                            byte[] req = Encoding.ASCII.GetBytes(
+                                "GET /data/whats-my-ip/data.json HTTP/1.1\r\nHost: stat.ripe.net\r\n" +
+                                "Connection: close\r\n\r\n");
+                            ssl.Write(req, 0, req.Length);
+                            using (StreamReader sr = new StreamReader(ssl, Encoding.UTF8))
+                            {
+                                Match m = Regex.Match(sr.ReadToEnd(), "\"ip\":\"([^\"]+)\"");
+                                if (m.Success) ip = m.Groups[1].Value;
+                            }
+                        }
                     }
                 }
                 catch { }
