@@ -2811,6 +2811,7 @@ namespace FbMonitorNative
         private bool upnpUnavailable;
         private bool firstDeviceCheck = true;
         private DateTime lastGeoRequest = DateTime.MinValue;
+        private int geoInFlight;   // hoechstens zwei parallele RIPEstat-Abfragen
         private readonly Dictionary<string, DateTime> geoPending = new Dictionary<string, DateTime>();
         private readonly Dictionary<string, DateTime> arpTried = new Dictionary<string, DateTime>();
         private DateTime lastArpTry = DateTime.MinValue;
@@ -5301,7 +5302,8 @@ namespace FbMonitorNative
         private void QueueGeo(List<Flow> flows)
         {
             // Alle Ziele berücksichtigen (auch seltene, die nicht in der sichtbaren Liste stehen)
-            if (DateTime.Now.Subtract(lastGeoRequest).TotalMilliseconds < 1500) return;
+            if (DateTime.Now.Subtract(lastGeoRequest).TotalMilliseconds < 2000) return;
+            if (Interlocked.CompareExchange(ref geoInFlight, 0, 0) >= 2) return;   // keine Anhaufung bei langsamen Antworten
             string pick = null;
             foreach (Flow f in flows)
             {
@@ -5314,7 +5316,12 @@ namespace FbMonitorNative
             if (pick == null) return;
             lastGeoRequest = DateTime.Now;
             string ip = pick;
-            Thread t = new Thread(new ThreadStart(delegate { GeoLookup(ip); }));
+            Interlocked.Increment(ref geoInFlight);
+            Thread t = new Thread(new ThreadStart(delegate
+            {
+                try { GeoLookup(ip); }
+                finally { Interlocked.Decrement(ref geoInFlight); }
+            }));
             t.IsBackground = true;
             t.Start();
         }
@@ -5396,24 +5403,35 @@ namespace FbMonitorNative
         private void GeoLookup(string ip)
         {
             string code = null;
-            try
+            Exception lastError = null;
+            // RIPEstat (RIPE NCC, NL) - HTTPS, kein Key, kein Tageslimit.
+            // Zeitueberschreitungen sind sporadisch: 12 s Zeitlimit + ein stiller zweiter Versuch.
+            for (int attempt = 0; attempt < 2; attempt++)
             {
-                // RIPEstat (RIPE NCC, NL) - HTTPS, kein Key, kein Tageslimit
-                HttpWebRequest r = (HttpWebRequest)WebRequest.Create(
-                    "https://stat.ripe.net/data/geoloc/data.json?resource=" + Uri.EscapeDataString(ip));
-                r.Timeout = 5000; r.ReadWriteTimeout = 5000; r.Proxy = null;
-                using (HttpWebResponse resp = (HttpWebResponse)r.GetResponse())
-                using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                try
                 {
-                    string json = sr.ReadToEnd();
-                    Match m = Regex.Match(json, "\"country\":\"([A-Z]{2})\"");
-                    code = m.Success ? m.Groups[1].Value : "";
+                    HttpWebRequest r = (HttpWebRequest)WebRequest.Create(
+                        "https://stat.ripe.net/data/geoloc/data.json?resource=" + Uri.EscapeDataString(ip));
+                    r.Timeout = 12000; r.ReadWriteTimeout = 12000; r.Proxy = null;
+                    using (HttpWebResponse resp = (HttpWebResponse)r.GetResponse())
+                    using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                    {
+                        string json = sr.ReadToEnd();
+                        Match m = Regex.Match(json, "\"country\":\"([A-Z]{2})\"");
+                        code = m.Success ? m.Groups[1].Value : "";
+                    }
+                    break;   // Antwort da (auch "kein Land") -> kein Retry noetig
+                }
+                catch (Exception ex)
+                {
+                    lastError = ex;
+                    if (attempt == 0) Thread.Sleep(800);
                 }
             }
-            catch (Exception ex)
+            if (string.IsNullOrEmpty(code))
             {
+                Log("Geo-Abfrage " + ip + ": " + (lastError != null ? lastError.Message : "keine Antwort"));
                 code = "";   // Fehler nur im Speicher merken, nicht dauerhaft cachen
-                Log("Geo-Abfrage " + ip + ": " + ex.Message);
             }
             // Alle Aenderungen an geoCache auf dem UI-Thread (FillFlowGrid liest parallel)
             try
@@ -5550,7 +5568,7 @@ Box gesperrt? Zu viele Fehlversuche sperren die Box kurzzeitig. Die App wartet u
 
 Kein Gerätename? Die Box kennt das Gerät nicht unter dieser IP oder Reverse-DNS liefert nichts (bei IoT-Geräten und Handys üblich). Einfach Doppelklick auf das Gerät und einen Namen vergeben - der bleibt dauerhaft gespeichert.
 
-Land fehlt? RIPEstat (RIPE NCC, Niederlande) liefert den Ländercode verschlüsselt per HTTPS. Die App fragt gedrosselt und versucht fehlgeschlagene IPs nach 90 Sekunden erneut. Erfolge werden gecacht.
+Land fehlt? RIPEstat (RIPE NCC, Niederlande) liefert den Ländercode verschlüsselt per HTTPS. Die App fragt gedrosselt (höchstens zwei gleichzeitig), versucht Zeitüberschreitungen einmal sofort erneut und andere Fehler nach 90 Sekunden. Erfolge werden gecacht.
 
 EINSCHRÄNKUNGEN - Boxmodell und Firmware
 Der Mitschnitt nutzt den Endpunkt /cgi-bin/capture_notimeout und die Anmeldung ueber login_sid.lua?version=2 (PBKDF2). Beides bieten vor allem neuere FRITZOS-Versionen. Bei aelterer Firmware oder anderen Modellen koennen die Endpunkte fehlen oder anders heissen; die App probt mehrere Varianten und meldet im Register Probleme, wenn kein Stream zustande kommt.
@@ -5666,7 +5684,7 @@ Box locked? Too many failed attempts lock the box briefly. The app waits and ret
 
 No device name? The box does not know the device under this IP or reverse DNS returns nothing (common with IoT devices and phones). Double-click the device to assign a name - it is stored permanently.
 
-No country? RIPEstat (RIPE NCC, Netherlands) returns the country code over HTTPS. The app throttles requests and retries failed IPs after 90 seconds. Successful lookups are cached.
+No country? RIPEstat (RIPE NCC, Netherlands) returns the country code over HTTPS. The app throttles requests (at most two in parallel), retries timeouts once immediately and other failures after 90 seconds. Successful lookups are cached.
 
 LIMITATIONS - box model and firmware
 Capture uses the /cgi-bin/capture_notimeout endpoint and login via login_sid.lua?version=2 (PBKDF2). Both are offered mainly by newer FRITZOS versions. Older firmware or other models may lack these endpoints or use different ones; the app tries several variants and reports failure in the Issues tab.
