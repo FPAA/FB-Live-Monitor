@@ -2334,6 +2334,9 @@ namespace FbMonitorNative
         private readonly System.Windows.Forms.Timer tick;
         private readonly List<Action> langActions = new List<Action>();
         private Label head, sub;
+        private Label zielLabel;
+        private FlowLayoutPanel protoRow;
+        private string lastProtoKey;
         private DarkScrollBar gridBar;
         private bool gridBarSyncing;
         private readonly ContextMenuStrip menu;
@@ -2387,6 +2390,17 @@ namespace FbMonitorNative
                               "All destinations (by volume) · Right-click: search / open IP"),
                 Dock = DockStyle.Top, Height = 24,
                 BackColor = Theme.Bg, ForeColor = Theme.Muted, Padding = new Padding(8, 4, 0, 0)
+            };
+            zielLabel = new Label
+            {
+                Text = Lang.T("Verbindungsziele: 0", "Destinations: 0"), Dock = DockStyle.Top, Height = 22,
+                BackColor = Theme.Bg, ForeColor = Theme.Muted,
+                Font = new Font("Segoe UI", 9, FontStyle.Bold), Padding = new Padding(8, 3, 0, 0)
+            };
+            protoRow = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Top, Height = 28, WrapContents = false, BackColor = Theme.Bg,
+                Padding = new Padding(6, 2, 0, 0), Margin = Padding.Empty
             };
             grid = new DataGridView
             {
@@ -2532,6 +2546,8 @@ namespace FbMonitorNative
             gridPanel.Controls.Add(gridBar);
             Controls.Add(gridPanel);
             Controls.Add(sub);
+            Controls.Add(protoRow);
+            Controls.Add(zielLabel);
             Controls.Add(timeline);
             Controls.Add(facts);
             Controls.Add(head);
@@ -2564,6 +2580,31 @@ namespace FbMonitorNative
             string text = owner.CollectProfile(Ip, out rows);
             text = text.Replace("\r\n", "\n").Replace("\n", "\r\n");   // TextBox braucht CRLF
             if (text != lastFacts) { facts.Text = text; lastFacts = text; }
+            zielLabel.Text = Lang.T("Verbindungsziele", "Destinations") + ": " + rows.Count;
+            // Protokollfarben wie im Hauptfenster - Anzahl der Ziele je Protokoll
+            Dictionary<string, int> pc = new Dictionary<string, int>();
+            foreach (string[] r in rows)
+            {
+                string pn = r[3];
+                int n; pc.TryGetValue(pn, out n); pc[pn] = n + 1;
+            }
+            string pkey = string.Join("|", pc.OrderByDescending(k => k.Value).Select(k => k.Key + ":" + k.Value).ToArray());
+            if (pkey != lastProtoKey)
+            {
+                lastProtoKey = pkey;
+                protoRow.SuspendLayout();
+                protoRow.Controls.Clear();
+                foreach (KeyValuePair<string, int> kv in pc.OrderByDescending(k => k.Value).Take(8))
+                {
+                    Label sq = new Label { Width = 9, Height = 9, BackColor = Theme.ProtoColor(kv.Key), Margin = new Padding(6, 5, 3, 0) };
+                    Label lb = new Label { AutoSize = true, Text = kv.Key + "  " + kv.Value,
+                        ForeColor = Theme.TextColor, Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+                        Margin = new Padding(0, 3, 8, 0) };
+                    protoRow.Controls.Add(sq);
+                    protoRow.Controls.Add(lb);
+                }
+                protoRow.ResumeLayout();
+            }
             timeline.Data = owner.DeviceSlots(Ip);
             timeline.Invalidate();
 
@@ -2626,6 +2667,9 @@ namespace FbMonitorNative
                 if (c is Label) { c.BackColor = Theme.Bg; c.ForeColor = Theme.TextColor; }
                 else if (c is Button) { c.BackColor = Theme.Btn; c.ForeColor = Theme.TextColor; }
             }
+            protoRow.BackColor = Theme.Bg;
+            lastProtoKey = null;
+            if (IsHandleCreated) RefreshData();   // Protokollfarben und Ziele neu aufbauen
             grid.Invalidate();
             gridBar.BackColor = Theme.Card;
             gridBar.ForeColor = Theme.TextColor;
@@ -2710,11 +2754,13 @@ namespace FbMonitorNative
         private bool notifyEnabled = false;
         private DateTime lastBalloon;
         private int heldIssues;
-        private TabPage issuesTab;
+        private Panel issuesTab;               // Probleme-Seite im Analysen-Fenster
         private Form analyseForm;              // Extrafenster: Probleme + Payload
-        private TabControl analyseTabs;
+        private Panel analysePages;            // Container fuer Probleme + Payload
+        private Button[] analyseNav;
+        private int analysePage;
         private Rectangle savedAnalyseBounds = Rectangle.Empty;
-        private TabPage analysePayloadTab;
+        private Panel analysePayloadTab;
         private DataGridView dgPayload;
         private TextBox payloadDetail;
         private TextBox payloadSearch;
@@ -3198,7 +3244,32 @@ namespace FbMonitorNative
                 Margin = new Padding(10, 13, 0, 0), BackColor = Theme.Btn, ForeColor = Theme.TextColor
             };
             btnInfo.Click += delegate { ShowHelp(); };
-            bar.Controls.Add(btnInfo);
+            // Start/FB/Info + schmaler Analysen-Button darunter in einer Gruppe
+            Panel btnWrap = new Panel { Width = 202, Height = 68, Margin = Padding.Empty, BackColor = Theme.Bg };
+            bar.Controls.Remove(btnStart);
+            bar.Controls.Remove(btnFbWeb);
+            bar.Controls.Remove(btnInfo);
+            btnStart.Location = new Point(6, 5);
+            btnFbWeb.Location = new Point(100, 5);
+            btnInfo.Location = new Point(154, 5);
+            btnStart.Margin = btnFbWeb.Margin = btnInfo.Margin = Padding.Empty;
+            Button btnAnalyse = new Button
+            {
+                Text = "Analysen", Width = 196, Height = 22, Location = new Point(6, 36),
+                FlatStyle = FlatStyle.Flat, BackColor = Theme.Btn, ForeColor = Theme.TextColor,
+                Font = new Font("Segoe UI", 8.5f)
+            };
+            SetText(btnAnalyse, "Analysen", "Analysis");
+            btnAnalyse.Click += delegate { OpenAnalyse(-1); };
+            btnWrap.Controls.Add(btnAnalyse);
+            btnWrap.Controls.Add(btnStart);
+            btnWrap.Controls.Add(btnFbWeb);
+            btnWrap.Controls.Add(btnInfo);
+            bar.Controls.Add(btnWrap);
+            bar.Controls.SetChildIndex(btnWrap, 4);
+            ToolTip analyseTip = new ToolTip();
+            SetTip(analyseTip, btnAnalyse, "Probleme und Payload ausführlich im eigenen Fenster öffnen.",
+                                         "Open issues and payload in detail in a separate window.");
             ToolTip ifaceTip = new ToolTip();
             SetTip(ifaceTip, cmbIface, "Standard 'all' erfasst auch WLAN-Clients; 'lan0' nur LAN-Buchsen. Die letzte Wahl wird als Favorit in settings.txt gespeichert.",
                                        "Default 'all' also captures Wi-Fi clients; 'lan0' only LAN ports. The last choice is saved as a favourite in settings.txt.");
@@ -3259,27 +3330,9 @@ namespace FbMonitorNative
                 Font = new Font("Segoe UI", 10.5f, FontStyle.Bold),
                 TextAlign = ContentAlignment.MiddleLeft, Margin = new Padding(4, 0, 0, 0)
             };
-            // Zweite Zeile: Statusmeldungen + schmaler Analysen-Button unter Start/FB/Info
-            TableLayoutPanel row1 = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = Padding.Empty };
-            row1.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 712));
-            row1.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 202));
-            row1.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            topBar.Controls.Add(row1, 0, 1);
-            row1.Controls.Add(statusLabel, 0, 0);
             statusTip = new ToolTip();
             statusTip.SetToolTip(statusLabel, "");
-            Button btnAnalyse = new Button
-            {
-                Text = "Analysen", Dock = DockStyle.Fill, FlatStyle = FlatStyle.Flat,
-                BackColor = Theme.Btn, ForeColor = Theme.TextColor,
-                Margin = new Padding(4, 3, 2, 2), Font = new Font("Segoe UI", 8.5f)
-            };
-            SetText(btnAnalyse, "Analysen", "Analysis");
-            btnAnalyse.Click += delegate { OpenAnalyse(-1); };
-            row1.Controls.Add(btnAnalyse, 1, 0);
-            ToolTip analyseTip = new ToolTip();
-            SetTip(analyseTip, btnAnalyse, "Probleme und Payload ausführlich im eigenen Fenster öffnen.",
-                                         "Open issues and payload in detail in a separate window.");
+            topBar.Controls.Add(statusLabel, 0, 1);
             SetText(statusLabel, "Bereit", "Ready");
             root.Controls.Add(topBar, 0, 0);
 
@@ -3532,7 +3585,7 @@ namespace FbMonitorNative
             tabs.TabPages.Add(tpDev);
             tabs.TabPages.Add(tpLog);
 
-            TabPage tpIssues = new TabPage("Probleme") { BackColor = Theme.Card, ForeColor = Theme.TextColor };
+            Panel tpIssues = new Panel { BackColor = Theme.Card, ForeColor = Theme.TextColor };
             issuesTab = tpIssues;
             SetText(tpIssues, "Probleme", "Issues");
             dgIssues = MakeGrid("Zeit", "Art", "Meldung");
@@ -3545,7 +3598,7 @@ namespace FbMonitorNative
             dgIssues.Columns[2].FillWeight = 180;
             issueDetail = new TextBox
             {
-                Multiline = true, ReadOnly = true, Dock = DockStyle.Bottom, Height = 190,
+                Multiline = true, ReadOnly = true, Dock = DockStyle.Bottom, Height = 280,
                 BackColor = Theme.Input, ForeColor = Theme.TextColor,
                 Font = new Font("Consolas", 9), ScrollBars = ScrollBars.Both, WordWrap = false
             };
@@ -3613,7 +3666,7 @@ namespace FbMonitorNative
             tpIssues.Controls.Add(issuePanel);
             SetTip(filterTip, tpIssues, "Erkannte Fehler und Warnungen - neueste zuerst. Rechtsklick: Details, Gerät filtern, Profil, Log, Kopieren.", "Detected errors and warnings - newest first. Right-click: details, device filter, profile, log, copy.");
             // Probleme und Payload leben jetzt im Analysen-Fenster (schmaler Button unten rechts in der Kopfzeile)
-            TabPage tpPayload = new TabPage("Payload") { BackColor = Theme.Card, ForeColor = Theme.TextColor };
+            Panel tpPayload = new Panel { BackColor = Theme.Card, ForeColor = Theme.TextColor };
             SetText(tpPayload, "Payload", "Payload");
             dgPayload = MakeGrid("Zeit", "Von (Gerät)", "Nach", "Art", "Details", "Warnung", "Redakt.", "Inhalt");
             SetHeader(dgPayload, 0, "Zeit", "Time");
@@ -3640,7 +3693,7 @@ namespace FbMonitorNative
             dgPayload.Font = new Font("Segoe UI", 10);
             payloadDetail = new TextBox
             {
-                Multiline = true, ReadOnly = true, Dock = DockStyle.Bottom, Height = 150,
+                Multiline = true, ReadOnly = true, Dock = DockStyle.Bottom, Height = 240,
                 ScrollBars = ScrollBars.Both, WordWrap = false, BackColor = Theme.Input, ForeColor = Theme.TextColor,
                 Font = new Font("Consolas", 9)
             };
@@ -3732,30 +3785,38 @@ namespace FbMonitorNative
                 f.StartPosition = FormStartPosition.CenterParent;
                 f.Size = new Size(1080, 660);
             }
-            TabControl t2 = new TabControl { Dock = DockStyle.Fill, BackColor = Theme.Bg };
-            analyseTabs = t2;
-            // Tabs selbst zeichnen (dunkel), wie im Hauptfenster
-            t2.DrawMode = TabDrawMode.OwnerDrawFixed;
-            t2.SizeMode = TabSizeMode.Fixed;
-            t2.Padding = new Point(12, 5);
-            t2.ItemSize = new Size(150, 26);
-            t2.DrawItem += delegate(object sender, DrawItemEventArgs e)
+            // Zwei Panels - kein TabControl, daher keine hellen System-Kanten
+            Panel pages = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg };
+            analysePages = pages;
+            if (issuesTab != null) { issuesTab.Dock = DockStyle.Fill; pages.Controls.Add(issuesTab); }
+            if (analysePayloadTab != null) { analysePayloadTab.Dock = DockStyle.Fill; pages.Controls.Add(analysePayloadTab); }
+            Panel nav = new Panel { Dock = DockStyle.Top, Height = 36, BackColor = Theme.Bg };
+            analyseNav = new Button[2];
+            string[] navDe = { "Probleme", "Payload" }, navEn = { "Issues", "Payload" };
+            for (int i = 0; i < 2; i++)
             {
-                Rectangle r = t2.GetTabRect(e.Index);
-                bool sel = e.Index == t2.SelectedIndex;
-                using (SolidBrush br = new SolidBrush(sel ? Theme.Card : Theme.Bg))
-                    e.Graphics.FillRectangle(br, r);
-                if (e.Index >= 0 && e.Index < t2.TabPages.Count)
-                    TextRenderer.DrawText(e.Graphics, t2.TabPages[e.Index].Text, t2.Font, r,
-                        sel ? Theme.TextColor : Theme.Muted,
-                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-            };
-            if (issuesTab != null) t2.TabPages.Add(issuesTab);          // Probleme
-            if (analysePayloadTab != null) t2.TabPages.Add(analysePayloadTab);   // Payload
-            t2.SelectedIndex = 0;
-            f.Controls.Add(t2);
+                Button nb = new Button
+                {
+                    Text = Lang.T(navDe[i], navEn[i]), FlatStyle = FlatStyle.Flat,
+                    Width = 150, Height = 30, Location = new Point(6 + i * 156, 2),
+                    BackColor = Theme.Btn, ForeColor = Theme.TextColor,
+                    Font = new Font("Segoe UI", 9, FontStyle.Bold)
+                };
+                int idx = i;
+                SetText(nb, navDe[i], navEn[i]);
+                nb.Click += delegate { ShowAnalysePage(idx); };
+                analyseNav[i] = nb;
+                nav.Controls.Add(nb);
+            }
+            f.Controls.Add(pages);
+            f.Controls.Add(nav);
             Theme.Apply(f);   // Seiten koennen vor dem ersten Oeffnen das Design gewechselt haben
-            f.Load += delegate { Theme.ApplyWindow(f); Theme.ApplyScroll(t2); };
+            ShowAnalysePage(analysePage);
+            f.Load += delegate
+            {
+                Theme.ApplyWindow(f);
+                Theme.ApplyScroll(dgIssues, issueDetail, dgPayload, payloadDetail);
+            };
             f.FormClosing += delegate(object s, FormClosingEventArgs ev)
             {
                 savedAnalyseBounds = f.WindowState == FormWindowState.Normal ? f.Bounds : f.RestoreBounds;
@@ -3764,10 +3825,20 @@ namespace FbMonitorNative
             };
         }
 
+        private void ShowAnalysePage(int idx)
+        {
+            analysePage = idx;
+            if (issuesTab != null) issuesTab.Visible = idx == 0;
+            if (analysePayloadTab != null) analysePayloadTab.Visible = idx == 1;
+            if (analyseNav != null)
+                for (int i = 0; i < analyseNav.Length; i++)
+                    analyseNav[i].BackColor = i == idx ? Theme.Btn : Theme.Bg;
+        }
+
         private void OpenAnalyse(int page)
         {
             EnsureAnalyseForm();
-            if (page >= 0 && page < analyseTabs.TabPages.Count) analyseTabs.SelectedIndex = page;
+            if (page >= 0) ShowAnalysePage(page);
             analyseForm.Text = Lang.T("Analysen — Probleme & Payload", "Analysis — Issues & Payload");
             analyseForm.Show();
             analyseForm.Activate();
@@ -3819,11 +3890,9 @@ namespace FbMonitorNative
                 analyseForm.ForeColor = Theme.TextColor;
                 Theme.Apply(analyseForm);
                 Theme.ApplyWindow(analyseForm);
-                if (analyseTabs != null)
-                {
-                    analyseTabs.BackColor = Theme.Bg;
-                    Theme.ApplyScroll(analyseTabs);
-                }
+                ShowAnalysePage(analysePage);
+                if (analysePages != null) analysePages.BackColor = Theme.Bg;
+                Theme.ApplyScroll(dgIssues, issueDetail, dgPayload, payloadDetail);
                 analyseForm.Invalidate(true);
             }
         }
@@ -5385,8 +5454,8 @@ Unter dem Verbindungs-Fenster stehen der Protokoll-Balken, die Prozent-Verteilun
 UNTEN LINKS
 Pro Gerät = jedes Gerät mit Hersteller und Paketanzahl. Spaltenbreiten können mit der Maus angepasst werden; der System-Hinweis steht im Geräteprofil. «Zufalls-MAC» kennzeichnet Geräte im Privatsphäre-Modus. Doppelklick öffnet das Geräteprofil. Log = Ereignisse und Fehler.
 GERÄTEPROFIL (Doppelklick auf ein Gerät in Verbindungen oder Pro Gerät)
-Zeigt live: Name, IP, MAC, Hersteller, vermutetes System, Status (aktiv/Leerlauf/inaktiv), erster und letzter Kontakt, Pakete, Volumen, aktuelle Rate, Inhalte-Kategorien, erkannte Dienste (mDNS/SSDP) und genutzte DNS-Server. Zusätzlich: HTTP-User-Agent und Statuscodes, HTTP-Server-Header von Geräten im Netz, TCP-Kennzahlen (SYN/SYN-ACK/RST/SYN erneut/ohne Antwort), TLS-JA3-Fingerprint mit TLS-Version/ALPN/GREASE, DHCP-Lease mit Router/DNS/Domäne/Client-ID sowie Broadcast-/Multicast-Last (auch mDNS/SSDP-Pakete). Darunter stehen alle Ziele (nicht nur die größten) mit aufgelöstem Namen bzw. Domain, Ziel-IP, Kategorie, Protokoll, Upload, Download, Paketanzahl, Land (Flagge) und letztem Kontakt — sortierbar und per Spaltenzug breitenverstellbar. Über der Zieltabelle zeigt ein kleines Chart den Aktivitätsverlauf des Geräts (2-Sekunden-Fenster). Rechtsklick auf ein Ziel öffnet ein Menü: die IP im Standardbrowser suchen (Standard: DuckDuckGo, Suchdienst in der INI unter [Search] einstellbar), `http://IP` öffnen oder die IP kopieren. Fensterposition und -größe werden gespeichert; das Profil folgt dem hellen/dunklen Design.
-ANALYSEN-FENSTER (schmaler Button „Analysen“ unter den Buttons Start/FB/Info; auch per Klick auf eine Windows-Benachrichtigung): eigene große Ansicht mit den Registern Probleme und Payload — alles ausführlich auf einem Blick. Position und Größe werden gespeichert, das Fenster folgt dem hellen/dunklen Design.
+Zeigt live: Name, IP, MAC, Hersteller, vermutetes System, Status (aktiv/Leerlauf/inaktiv), erster und letzter Kontakt, Pakete, Volumen, aktuelle Rate, Inhalte-Kategorien, erkannte Dienste (mDNS/SSDP) und genutzte DNS-Server. Zusätzlich: HTTP-User-Agent und Statuscodes, HTTP-Server-Header von Geräten im Netz, TCP-Kennzahlen (SYN/SYN-ACK/RST/SYN erneut/ohne Antwort), TLS-JA3-Fingerprint mit TLS-Version/ALPN/GREASE, DHCP-Lease mit Router/DNS/Domäne/Client-ID sowie Broadcast-/Multicast-Last (auch mDNS/SSDP-Pakete). Darunter stehen alle Ziele (nicht nur die größten) mit aufgelöstem Namen bzw. Domain, Ziel-IP, Kategorie, Protokoll, Upload, Download, Paketanzahl, Land (Flagge) und letztem Kontakt — sortierbar und per Spaltenzug breitenverstellbar. über der Zieltabelle zeigt ein kleines Chart den Aktivitätsverlauf des Geräts (2-Sekunden-Fenster); darunter stehen die Verbindungsziele mit Anzahl und Protokollfarben wie im Hauptfenster. Rechtsklick auf ein Ziel öffnet ein Menü: die IP im Standardbrowser suchen (Standard: DuckDuckGo, Suchdienst in der INI unter [Search] einstellbar), `http://IP` öffnen oder die IP kopieren. Fensterposition und -größe werden gespeichert; das Profil folgt dem hellen/dunklen Design.
+ANALYSEN-FENSTER (schmaler Button „Analysen“ unter den Buttons Start/FB/Info; auch per Klick auf eine Windows-Benachrichtigung): eigene große Ansicht mit den Bereichen Probleme und Payload (umschaltbar per Button) — alles ausführlich auf einem Blick. Position und Größe werden gespeichert, das Fenster folgt dem hellen/dunklen Design.
 Probleme = gesammelte Fehler und Warnungen (neueste zuerst), farblich nach Schwere. Rechtsklick auf eine Meldung zeigt Details (Gerät, Fakten, passende Verbindungen, Log-Auszug), filtert das Gerät, öffnet sein Profil, springt ins Log oder kopiert die Meldung. Der Probleme-Export speichert alle Meldungen als HTML-Datei im Rechner-Unterordner. Auch auffällige Pakete werden gemeldet: ICMP nicht erreichbar/Redirect/Zeitüberschreitung sowie DNS-Fehler (z. B. NXDOMAIN). DoH-/DoT-Hinweise zeigen, wenn ein Gerät verschlüsseltes DNS an einen externen Anbieter richtet — je Gerät und Ziel nur einmal. Ein MAC-Wechsel bei derselben IP (etwa durch Zufalls-MAC) wird ebenfalls als Hinweis gemeldet. Weitere Hinweise: Portscan (viele Ports in 10 Sekunden), SYN ohne SYN-ACK, RST ohne Verbindung, HTTP-5xx-Fehler und ein zweiter DHCP-Server im Netz. Ist oben 'Melden' aktiviert, erscheint jedes neue Problem zusätzlich als Windows-Benachrichtigung neben der Uhr — auch bei minimiertem Fenster; ein Klick auf die Meldung öffnet das Analysen-Fenster mit der Register Probleme.
 
 TRAFFIC ÜBER ZEIT
@@ -5501,8 +5570,8 @@ Below the connections are the protocol bar, the percentage distribution and the 
 BOTTOM LEFT
 Per device = each device with vendor and packet count. Column widths are adjustable; the system hint is in the device profile. «Random MAC» marks privacy mode. Double-click opens the device profile. Log = events and errors.
 DEVICE PROFILE (double-click a device in Connections or Per device)
-Shows live: name, IP, MAC, vendor, suspected system, status, first and last contact, packets, volume, current rate, content categories, detected services and DNS servers. Also HTTP user agent/status codes, HTTP server headers of devices in the network, TCP counters (SYN/SYN-ACK/RST/retries/no reply), TLS JA3 fingerprint with version/ALPN/GREASE, DHCP lease with router/DNS/domain/client ID and broadcast/multicast load. Below are ALL destinations with resolved name/domain, IP, category, protocol, upload, download, packets, country (flag) and last contact - sortable and resizable. A small chart above the destination table shows the device activity over time (2-second intervals). Right-click a destination: search the IP in the default browser (DuckDuckGo by default, configurable under [Search] in the INI), open http://IP or copy the IP. Window position and size are saved; the profile follows the light/dark theme.
-ANALYSIS WINDOW (narrow 'Analysis' button below the Start/FB/Info buttons; also via clicking a Windows notification): a large separate view with the Issues and Payload tabs - everything in detail at a glance. Position and size are saved, the window follows the light/dark theme.
+Shows live: name, IP, MAC, vendor, suspected system, status, first and last contact, packets, volume, current rate, content categories, detected services and DNS servers. Also HTTP user agent/status codes, HTTP server headers of devices in the network, TCP counters (SYN/SYN-ACK/RST/retries/no reply), TLS JA3 fingerprint with version/ALPN/GREASE, DHCP lease with router/DNS/domain/client ID and broadcast/multicast load. Below are ALL destinations with resolved name/domain, IP, category, protocol, upload, download, packets, country (flag) and last contact - sortable and resizable. A small chart above the destination table shows the device activity over time (2-second intervals); below it the number of destinations and protocol colours as in the main window. Right-click a destination: search the IP in the default browser (DuckDuckGo by default, configurable under [Search] in the INI), open http://IP or copy the IP. Window position and size are saved; the profile follows the light/dark theme.
+ANALYSIS WINDOW (narrow 'Analysis' button below the Start/FB/Info buttons; also via clicking a Windows notification): a large separate view with the Issues and Payload sections (switch with buttons) - everything in detail at a glance. Position and size are saved, the window follows the light/dark theme.
 Issues = collected errors and warnings (newest first), coloured by severity. Right-click an issue shows details (device, facts, related connections, log excerpt), filters the device, opens its profile, jumps to the log or copies the message. The issues export saves all messages as an HTML file in the computer subfolder. Unusual packets are reported too: ICMP unreachable/redirect/time exceeded and DNS errors (e.g. NXDOMAIN). DoH/DoT hints show encrypted DNS at an external provider - once per device and target. MAC changes on the same IP, port scans (many ports in 10 seconds), SYN without SYN-ACK, RST without connection, HTTP 5xx errors and a second DHCP server are reported as well. With 'Notify' enabled in the header, every new issue also appears as a Windows notification near the clock - even when minimized; clicking the message opens the analysis window on the Issues tab.
 
 TRAFFIC OVER TIME
