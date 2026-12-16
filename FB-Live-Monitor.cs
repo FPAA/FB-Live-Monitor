@@ -4770,66 +4770,84 @@ namespace FbMonitorNative
             btnStart.Enabled = false;
             connecting = true;
             Status("Bitte warten — Verbindung zur Box wird aufgebaut …");
-            try
+            string box = txtBox.Text.Trim().TrimEnd('/');
+            if (box.Length == 0) { Status("Box-Adresse fehlt"); connecting = false; ResetStartButton(); return; }
+            if (txtPw.Text.Length == 0) { Status("Bitte Box-Passwort eingeben"); connecting = false; ResetStartButton(); return; }
+            string user = txtUser.Text.Trim();
+            string pw = txtPw.Text;   // nur im Speicher, nie loggen
+            // Anmeldung und Box-Abfragen laufen im Hintergrund, damit das Fenster
+            // nicht einfriert (bei maximiertem Fenster sonst kurz „klein")
+            Thread login = new Thread(new ThreadStart(delegate
             {
-                string box = txtBox.Text.Trim().TrimEnd('/');
-                if (box.Length == 0) throw new Exception("Box-Adresse fehlt");
-                if (txtPw.Text.Length == 0) throw new Exception("Bitte Box-Passwort eingeben");
-                Status("Anmeldung läuft …");
-                string sid = Login(box, txtUser.Text.Trim(), txtPw.Text);
-                currentSid = sid;
-                Log("Angemeldet - Sitzung aktiv");   // SID wird nie geloggt
-                LoadDeviceNames(box, sid);
-                LoadBoxUptime(box, sid);
-                string[] ifaces = DetectInterfaces(box, sid);
-                if (ifaces != null && ifaces.Length > 0 && !string.IsNullOrEmpty(boxModel))
+                try
                 {
-                    ifacesByModel[ModelKey()] = ifaces;
-                    SaveSettings();
+                    string sid = Login(box, user, pw);
+                    LoadDeviceNames(box, sid);
+                    LoadBoxUptime(box, sid);
+                    string[] ifaces = DetectInterfaces(box, sid);
+                    BeginInvoke(new Action(delegate { StartCaptureReady(box, sid, ifaces); }));
                 }
-                string selected = savedIface.Length > 0 ? savedIface :
-                    (cmbIface.SelectedItem != null ? cmbIface.SelectedItem.ToString() : null);
-                cmbIface.Items.Clear();
-                foreach (string i in ifaces) cmbIface.Items.Add(i);
-                if (selected != null && cmbIface.Items.Contains(selected)) cmbIface.SelectedItem = selected;
-                else if (cmbIface.Items.Contains("all (3-0)")) cmbIface.SelectedItem = "all (3-0)";
-                else if (cmbIface.Items.Count > 0) cmbIface.SelectedIndex = 0;
+                catch (Exception ex)
+                {
+                    BeginInvoke(new Action(delegate { StartCaptureFailed(ex.Message); }));
+                }
+            }));
+            login.IsBackground = true;
+            login.Start();
+        }
 
-                state.Reset();
-                stopping = false;
-                CaptureArgs args = new CaptureArgs
-                {
-                    Box = box, Sid = sid,
-                    First = cmbIface.SelectedItem != null ? cmbIface.SelectedItem.ToString() : ifaces[0],
-                    All = ifaces
-                };
-                worker = new Thread(CaptureThread);
-                worker.IsBackground = true;
-                worker.Start(args);
-                uiTimer.Start();
-                btnStart.Enabled = true;
-                btnStart.Text = "Live";
-                btnStart.ForeColor = Color.White;
-                blinkOn = true;
-                btnStart.BackColor = Color.FromArgb(58, 148, 88);
-                blinkTimer.Start();
-                Status("Bitte warten — Mitschnitt startet …");
-            }
-            catch (Exception ex)
+        private void StartCaptureReady(string box, string sid, string[] ifaces)
+        {
+            currentSid = sid;
+            Log("Angemeldet - Sitzung aktiv");   // SID wird nie geloggt
+            if (ifaces != null && ifaces.Length > 0 && !string.IsNullOrEmpty(boxModel))
             {
-                Log("Fehler: " + ex.Message);
-                Status("Fehler: " + ex.Message);
-                connecting = false;
-                ResetStartButton();
-                if (blockSeconds > 10 && blockSeconds < 600 && !autoRetried)
-                {
-                    autoRetried = true;
-                    int warte = blockSeconds + 3;
-                    retryTimer.Interval = warte * 1000;
-                    retryTimer.Start();
-                    Log("Box gesperrt (" + blockSeconds + " s) — automatischer Versuch in " + warte + " s.");
-                    Status("Box gesperrt — automatischer Versuch in " + warte + " s");
-                }
+                ifacesByModel[ModelKey()] = ifaces;
+                SaveSettings();
+            }
+            string selected = savedIface.Length > 0 ? savedIface :
+                (cmbIface.SelectedItem != null ? cmbIface.SelectedItem.ToString() : null);
+            cmbIface.Items.Clear();
+            foreach (string i in ifaces) cmbIface.Items.Add(i);
+            if (selected != null && cmbIface.Items.Contains(selected)) cmbIface.SelectedItem = selected;
+            else if (cmbIface.Items.Contains("all (3-0)")) cmbIface.SelectedItem = "all (3-0)";
+            else if (cmbIface.Items.Count > 0) cmbIface.SelectedIndex = 0;
+
+            state.Reset();
+            stopping = false;
+            CaptureArgs args = new CaptureArgs
+            {
+                Box = box, Sid = sid,
+                First = cmbIface.SelectedItem != null ? cmbIface.SelectedItem.ToString() : (ifaces != null && ifaces.Length > 0 ? ifaces[0] : "all (3-0)"),
+                All = ifaces
+            };
+            worker = new Thread(CaptureThread);
+            worker.IsBackground = true;
+            worker.Start(args);
+            uiTimer.Start();
+            btnStart.Enabled = true;
+            btnStart.Text = "Live";
+            btnStart.ForeColor = Color.White;
+            blinkOn = true;
+            btnStart.BackColor = Color.FromArgb(58, 148, 88);
+            blinkTimer.Start();
+            Status("Bitte warten — Mitschnitt startet …");
+        }
+
+        private void StartCaptureFailed(string message)
+        {
+            Log("Fehler: " + message);
+            Status("Fehler: " + message);
+            connecting = false;
+            ResetStartButton();
+            if (blockSeconds > 10 && blockSeconds < 600 && !autoRetried)
+            {
+                autoRetried = true;
+                int warte = blockSeconds + 3;
+                retryTimer.Interval = warte * 1000;
+                retryTimer.Start();
+                Log("Box gesperrt (" + blockSeconds + " s) — automatischer Versuch in " + warte + " s.");
+                Status("Box gesperrt — automatischer Versuch in " + warte + " s");
             }
         }
 
