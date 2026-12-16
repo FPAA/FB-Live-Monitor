@@ -2933,7 +2933,6 @@ namespace FbMonitorNative
             };
             Log("Bereit. Box-Passwort eingeben und Enter drücken.");
             AutoDetectBox();
-            FetchPublicIp();
             UpdateTitle();
         }
 
@@ -4787,10 +4786,11 @@ namespace FbMonitorNative
                 try
                 {
                     string sid = Login(box, user, pw);
+                    string boxIp = ReadBoxWanIp(box, user, pw);   // lokal von der Box, kein externer Dienst
                     LoadDeviceNames(box, sid);
                     LoadBoxUptime(box, sid);
                     string[] ifaces = DetectInterfaces(box, sid);
-                    BeginInvoke(new Action(delegate { StartCaptureReady(box, sid, ifaces); }));
+                    BeginInvoke(new Action(delegate { StartCaptureReady(box, sid, ifaces, boxIp); }));
                 }
                 catch (Exception ex)
                 {
@@ -4801,10 +4801,20 @@ namespace FbMonitorNative
             login.Start();
         }
 
-        private void StartCaptureReady(string box, string sid, string[] ifaces)
+        private void StartCaptureReady(string box, string sid, string[] ifaces, string boxIp)
         {
             currentSid = sid;
             Log("Angemeldet - Sitzung aktiv");   // SID wird nie geloggt
+            if (IsPublicIPv4(boxIp))
+            {
+                publicIp = boxIp;
+                UpdateTitle();
+                Log("Öffentliche IP (Box): " + boxIp);
+            }
+            else
+            {
+                FetchPublicIp();   // CGNAT oder TR-064 nicht verfuegbar -> RIPEstat als Fallback
+            }
             if (ifaces != null && ifaces.Length > 0 && !string.IsNullOrEmpty(boxModel))
             {
                 ifacesByModel[ModelKey()] = ifaces;
@@ -5551,7 +5561,7 @@ Payload, HTTP-User-Agent, JA3 und TLS-SNI setzen unverschluesselte Header/Handsh
 
 @"Kein Proxy, kein Webserver, kein Browser: Die EXE verbindet sich direkt mit der FRITZBox.
 
-An RIPEstat (EU, HTTPS) geht ausschließlich die öffentliche Ziel-IP (und die eigene Absender-IP, die das Internet ohnehin sieht). Kein Passwort, keine lokalen IPs, keine Gerätenamen, keine Domains, keine Ports.
+Die eigene IP im Titel kommt lokal aus der Box (TR-064); nur bei CGNAT wird sie einmalig über RIPEstat geholt. An RIPEstat (EU, HTTPS) gehen ausschließlich öffentliche Ziel-IPs für die Länderflaggen. Kein Passwort, keine lokalen IPs, keine Gerätenamen, keine Domains, keine Ports.
 Abschaltbar über die Checkbox GeoIP (online). Alle Daten und Auswertungen bleiben lokal im Programmordner.
 
 Das Box-Passwort wird nie gespeichert oder geschrieben; die Sitzungskennung (SID) bleibt nur im Arbeitsspeicher. Das Protokoll (fritz_monitor.log) enthält nur Ereignisse und Fehler - keine Passwörter, keine Sitzungskennung, keine Verbindungsdaten oder Gerätelisten. Payload-Inhalte landen ebenfalls nie in einer Datei.
@@ -5667,7 +5677,7 @@ Payload, HTTP user agent, JA3 and TLS-SNI require unencrypted headers/handshakes
 
 @"No proxy, no web server, no browser: the EXE connects directly to the FRITZBox.
 
-Only the public destination IP (and your own sender IP, which the internet sees anyway) is sent to RIPEstat (EU, HTTPS). No password, no local IPs, no device names, no domains, no ports.
+The IP in the title is read locally from the box (TR-064); only with CGNAT it is fetched once from RIPEstat. Only public destination IPs are sent to RIPEstat (EU, HTTPS) for the country flags. No password, no local IPs, no device names, no domains, no ports.
 Disable it with the GeoIP checkbox (online). All data and analysis stays local in the program folder.
 
 The box password is never stored or written; the session ID (SID) stays in memory only. The log (fritz_monitor.log) contains only events and errors - no passwords, no session ID, no connection data or device lists. Payload content never lands in a file.
@@ -5754,6 +5764,51 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                    (string.IsNullOrEmpty(boxUptimeValue) ? "–" : boxUptimeValue);
         }
 
+        // WAN-IP lokal von der FRITZBox lesen (TR-064, Port 49000 - wie schon der MAC-Abruf)
+        private string ReadBoxWanIp(string box, string user, string password)
+        {
+            try
+            {
+                Uri u = new Uri(box);
+                string url = u.Scheme + "://" + u.Host + ":49000/upnp/control/wanipconn1";
+                string soap = "<?xml version=\"1.0\" encoding=\"utf-8\"?>" +
+                    "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" " +
+                    "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">" +
+                    "<s:Body><u:GetExternalIPAddress xmlns:u=\"urn:schemas-upnp-org:service:WANIPConnection:1\"/>" +
+                    "</s:Body></s:Envelope>";
+                HttpWebRequest r = (HttpWebRequest)WebRequest.Create(url);
+                r.Method = "POST";
+                r.Timeout = 5000; r.ReadWriteTimeout = 5000; r.Proxy = null;
+                r.ContentType = "text/xml; charset=\"utf-8\"";
+                r.Headers["SOAPACTION"] = "\"urn:schemas-upnp-org:service:WANIPConnection:1#GetExternalIPAddress\"";
+                r.Headers["Authorization"] = "Basic " + Convert.ToBase64String(
+                    Encoding.GetEncoding("ISO-8859-1").GetBytes(user + ":" + password));
+                byte[] body = Encoding.UTF8.GetBytes(soap);
+                r.ContentLength = body.Length;
+                using (Stream st = r.GetRequestStream()) st.Write(body, 0, body.Length);
+                using (HttpWebResponse resp = (HttpWebResponse)r.GetResponse())
+                using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                {
+                    Match m = Regex.Match(sr.ReadToEnd(), "<NewExternalIPAddress>([^<]+)</NewExternalIPAddress>");
+                    if (m.Success) return m.Groups[1].Value.Trim();
+                }
+            }
+            catch (Exception ex) { Log("Box-WAN-IP nicht lesbar: " + ex.Message); }
+            return null;
+        }
+
+        // Nur echte oeffentliche IPv4 als "IP" im Titel zeigen (kein CGNAT/privat)
+        private static bool IsPublicIPv4(string s)
+        {
+            IPAddress a;
+            if (string.IsNullOrEmpty(s) || !IPAddress.TryParse(s, out a) ||
+                a.AddressFamily != AddressFamily.InterNetwork) return false;
+            if (Tools.IsPrivate(s) || s.StartsWith("100.64.") || s.StartsWith("169.254.") || s == "0.0.0.0") return false;
+            byte[] b = a.GetAddressBytes();
+            return b[0] != 0 && b[0] != 127;
+        }
+
+        // Fallback: eigene IP ueber RIPEstat (HTTPS), falls die Box keine oeffentliche IPv4 meldet
         private void FetchPublicIp()
         {
             Thread t = new Thread(new ThreadStart(delegate
