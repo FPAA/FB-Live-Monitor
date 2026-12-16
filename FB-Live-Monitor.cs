@@ -1254,6 +1254,8 @@ namespace FbMonitorNative
         public static Color Grid;
         public static Color Input;
         public static Color Btn;
+        public static Color SelBg;   // stark sichtbare Auswahl in Tabellen/Navigation
+        public static Color SelFg;
 
         public static void Init(bool light)
         {
@@ -1268,6 +1270,8 @@ namespace FbMonitorNative
                 Grid = Color.FromArgb(220, 225, 232);
                 Input = Color.White;
                 Btn = Color.FromArgb(240, 244, 248);
+                SelBg = Color.FromArgb(38, 110, 196);
+                SelFg = Color.White;
             }
             else
             {
@@ -1279,6 +1283,8 @@ namespace FbMonitorNative
                 Grid = Color.FromArgb(38, 58, 88);
                 Input = Color.FromArgb(12, 23, 39);
                 Btn = Color.FromArgb(28, 46, 72);
+                SelBg = Color.FromArgb(35, 110, 190);
+                SelFg = Color.White;
             }
         }
 
@@ -1348,6 +1354,8 @@ namespace FbMonitorNative
                 g.ForeColor = TextColor;
                 g.DefaultCellStyle.BackColor = Card;
                 g.DefaultCellStyle.ForeColor = TextColor;
+                g.DefaultCellStyle.SelectionBackColor = SelBg;
+                g.DefaultCellStyle.SelectionForeColor = SelFg;
                 g.ColumnHeadersDefaultCellStyle.BackColor = Card;
                 g.ColumnHeadersDefaultCellStyle.ForeColor = TextColor;
                 g.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 9, FontStyle.Bold);
@@ -2343,6 +2351,9 @@ namespace FbMonitorNative
         private readonly ToolStripMenuItem searchItem, openItem, copyItem;
         private string lastFacts;
 
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
         public string Ip;
 
         public ProfileForm(MainForm owner, string ip)
@@ -2579,8 +2590,19 @@ namespace FbMonitorNative
             List<string[]> rows;
             string text = owner.CollectProfile(Ip, out rows);
             text = text.Replace("\r\n", "\n").Replace("\n", "\r\n");   // TextBox braucht CRLF
-            if (text != lastFacts) { facts.Text = text; lastFacts = text; }
-            zielLabel.Text = Lang.T("Verbindungsziele", "Destinations") + ": " + rows.Count;
+            if (text != lastFacts)
+            {
+                if (facts.IsHandleCreated) SendMessage(facts.Handle, 0x000B, IntPtr.Zero, IntPtr.Zero); // WM_SETREDRAW aus
+                facts.Text = text;
+                if (facts.IsHandleCreated)
+                {
+                    SendMessage(facts.Handle, 0x000B, (IntPtr)1, IntPtr.Zero);
+                    facts.Invalidate();
+                }
+                lastFacts = text;
+            }
+            string zt = Lang.T("Verbindungsziele", "Destinations") + ": " + rows.Count;
+            if (zielLabel.Text != zt) zielLabel.Text = zt;
             // Protokollfarben wie im Hauptfenster - Anzahl der Ziele je Protokoll
             Dictionary<string, int> pc = new Dictionary<string, int>();
             foreach (string[] r in rows)
@@ -2622,6 +2644,8 @@ namespace FbMonitorNative
                         string v = rows[i][c];
                         if ((grid.Rows[i].Cells[c].Value as string) != v) grid.Rows[i].Cells[c].Value = v;
                     }
+                for (int i = 0; i < rows.Count && i < grid.Rows.Count; i++)
+                    grid.Rows[i].Cells[3].Style.ForeColor = Theme.ProtoColor(rows[i][3]);
                 return;
             }
 
@@ -2640,6 +2664,8 @@ namespace FbMonitorNative
             }
             if (selRow >= 0)
                 try { grid.CurrentCell = grid.Rows[selRow].Cells[0]; grid.Rows[selRow].Selected = true; } catch { }
+            for (int i = 0; i < rows.Count && i < grid.Rows.Count; i++)
+                grid.Rows[i].Cells[3].Style.ForeColor = Theme.ProtoColor(rows[i][3]);
             if (scroll >= 0 && grid.Rows.Count > 0)
                 try { grid.FirstDisplayedScrollingRowIndex = Math.Min(scroll, grid.Rows.Count - 1); } catch { }
             grid.ResumeLayout();
@@ -3512,9 +3538,14 @@ namespace FbMonitorNative
                 using (SolidBrush b = new SolidBrush(sel ? Theme.Card : Theme.Bg))
                     e.Graphics.FillRectangle(b, r);
                 if (e.Index >= 0 && e.Index < tabs.TabPages.Count)
-                    TextRenderer.DrawText(e.Graphics, tabs.TabPages[e.Index].Text, tabs.Font, r,
-                        sel ? Theme.TextColor : Theme.Muted,
-                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                {
+                    using (Font sf = new Font(tabs.Font, sel ? FontStyle.Bold : FontStyle.Regular))
+                        TextRenderer.DrawText(e.Graphics, tabs.TabPages[e.Index].Text, sf, r,
+                            sel ? Theme.TextColor : Theme.Muted,
+                            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                    if (sel) using (SolidBrush ab = new SolidBrush(Theme.SelBg))
+                        e.Graphics.FillRectangle(ab, r.Left + 6, r.Bottom - 3, Math.Max(1, r.Width - 12), 2);
+                }
             };
             dgDevs = MakeGrid("Gerät", "Hersteller", "System", "Pakete");   // System ausgeblendet (im Profil sichtbar)
             SetHeader(dgDevs, 0, "Gerät", "Device");
@@ -3693,7 +3724,7 @@ namespace FbMonitorNative
             dgPayload.Font = new Font("Segoe UI", 10);
             payloadDetail = new TextBox
             {
-                Multiline = true, ReadOnly = true, Dock = DockStyle.Bottom, Height = 240,
+                Multiline = true, ReadOnly = true, Dock = DockStyle.Bottom, Height = 320,
                 ScrollBars = ScrollBars.Both, WordWrap = false, BackColor = Theme.Input, ForeColor = Theme.TextColor,
                 Font = new Font("Consolas", 9)
             };
@@ -3832,7 +3863,10 @@ namespace FbMonitorNative
             if (analysePayloadTab != null) analysePayloadTab.Visible = idx == 1;
             if (analyseNav != null)
                 for (int i = 0; i < analyseNav.Length; i++)
-                    analyseNav[i].BackColor = i == idx ? Theme.Btn : Theme.Bg;
+                {
+                    analyseNav[i].BackColor = i == idx ? Theme.SelBg : Theme.Bg;
+                    analyseNav[i].ForeColor = i == idx ? Theme.SelFg : Theme.TextColor;
+                }
         }
 
         private void OpenAnalyse(int page)
@@ -6307,7 +6341,7 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             if (statusTip != null) statusTip.SetToolTip(statusLabel, text);
             string shown = text.Length > 92 ? text.Substring(0, 89) + "..." : text;
             statusLabel.Text = shown;
-            try { statusLabel.Refresh(); Application.DoEvents(); } catch { }
+            try { statusLabel.Refresh(); } catch { }
         }
     }
 }
