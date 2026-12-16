@@ -95,6 +95,18 @@ namespace FbMonitorNative
         public bool SynSent, SynAckSeen, FailReported;
         public uint SynSeq;
         public readonly List<string> Payloads = new List<string>();
+        public readonly List<PayloadFacts> Facts = new List<PayloadFacts>();
+    }
+
+    // Strukturierte Fakten zu einem Payload-Eintrag (nur im Speicher, nie geloggt)
+    internal sealed class PayloadFacts
+    {
+        public string Art = "";
+        public string Details = "";
+        public string Warnungen = "";
+        public int Redaktionen;
+        public string Agent = "";
+        public string Server = "";
     }
 
     // Gesammelte Hinweise pro Geraet (passiv aus Paketen)
@@ -104,6 +116,7 @@ namespace FbMonitorNative
         public string DhcpVendor;  // DHCP Option 60 (Vendor-Klasse)
         public string MdnsHint;    // mDNS: Modell, Marke oder Dienst
         public string SsdpHint;    // SSDP: Geraetetyp
+        public string HttpServer;  // HTTP-Server-Header des Geraets (Payload)
         public int TtlMax;         // hoechster gesehener TTL-Wert
         public readonly Dictionary<string, int> Agents = new Dictionary<string, int>();
         public readonly Dictionary<string, int> Codes = new Dictionary<string, int>();
@@ -537,9 +550,134 @@ namespace FbMonitorNative
                     string nice = pretty.ToString().TrimEnd();
                     return nice.Length > 450 ? nice.Substring(0, 450) + " …" : nice;
                 }
+                if (e.Proto == 6 && (e.Dport == 1883 || e.Sport == 1883))
+                {
+                    PayloadFacts pf = ParsePayloadFacts(d, e);
+                    return pf == null ? null : "MQTT: " + pf.Details;
+                }
+                if (e.Proto == 17 && (e.Dport == 123 || e.Sport == 123))
+                {
+                    PayloadFacts pf = ParsePayloadFacts(d, e);
+                    return pf == null ? null : "NTP: " + pf.Details;
+                }
             }
             catch { }
             return null;
+        }
+
+        // Strukturierte Fakten zum Klartext-Inhalt - alles nur im Arbeitsspeicher
+        public static PayloadFacts ParsePayloadFacts(byte[] d, WireInfo e)
+        {
+            try
+            {
+                PayloadFacts pf = new PayloadFacts();
+                if (e.Proto == 17 && (e.Dport == 53 || e.Sport == 53))
+                {
+                    int p = e.L4 + 8;
+                    if (p + 12 > d.Length) return null;
+                    int flags = (d[p + 2] << 8) | d[p + 3];
+                    // Fragename direkt aus der Frage-Sektion (funktioniert fuer Query und Antwort)
+                    StringBuilder qb = new StringBuilder();
+                    int q = p + 12, lq = q, typ = 0;
+                    while (lq < d.Length && d[lq] != 0 && (d[lq] & 0xc0) == 0)
+                    {
+                        int ll = d[lq];
+                        if (lq + 1 + ll >= d.Length) break;
+                        if (qb.Length > 0) qb.Append('.');
+                        qb.Append(Encoding.ASCII.GetString(d, lq + 1, ll).ToLowerInvariant());
+                        lq += 1 + ll;
+                    }
+                    if (lq + 3 < d.Length) typ = (d[lq + 1] << 8) | d[lq + 2];
+                    string name = qb.ToString();
+                    string tn = typ == 1 ? "A" : typ == 28 ? "AAAA" : typ == 5 ? "CNAME" :
+                                typ == 15 ? "MX" : typ == 16 ? "TXT" : typ == 12 ? "PTR" : typ > 0 ? "TYP" + typ : "";
+                    StringBuilder det = new StringBuilder();
+                    string[] ans = DnsAnswers(d, e.L4);   // Paare [IP, Domain]
+                    if (ans != null && ans.Length >= 2)
+                    {
+                        for (int i = 0; i + 1 < ans.Length && i < 8; i += 2)
+                            det.Append(ans[i + 1]).Append(" -> ").Append(ans[i]).Append(' ');
+                        if (tn.Length > 0) det.Append('(').Append(tn).Append(") ");
+                    }
+                    else
+                    {
+                        if (!string.IsNullOrEmpty(name)) det.Append(name).Append(' ');
+                        if (tn.Length > 0) det.Append('(').Append(tn).Append(") ");
+                    }
+                    pf.Art = "DNS";
+                    pf.Details = det.ToString().Trim();
+                    List<string> warn = new List<string>();
+                    if ((flags & 0x0f) == 3) warn.Add("NXDOMAIN");
+                    if (!string.IsNullOrEmpty(name))
+                    {
+                        string[] labs = name.Split('.');
+                        foreach (string lab in labs) if (lab.Length > 28) { warn.Add("langes Label (Tunnel?)"); break; }
+                        if (labs.Length > 6) warn.Add("viele Labels (Tunnel?)");
+                    }
+                    pf.Warnungen = string.Join(", ", warn.ToArray());
+                    return pf;
+                }
+                if (e.Proto == 6 && (IsHttpPort(e.Dport) || IsHttpPort(e.Sport)))
+                {
+                    int thl = (d[e.L4 + 12] >> 4) * 4;
+                    int p = e.L4 + thl;
+                    if (p < 0 || p >= d.Length) return null;
+                    string s = Encoding.ASCII.GetString(d, p, Math.Min(d.Length - p, 1200));
+                    if (!Regex.IsMatch(s, "HTTP/[12]", RegexOptions.IgnoreCase)) return null;
+                    string first = s.Split(new string[] { "\r\n", "\n" }, StringSplitOptions.None)[0].Trim();
+                    Match method = Regex.Match(first, @"^([A-Z]+)\s+(\S+)");
+                    Match status = Regex.Match(first, @"HTTP/[\d.]+\s+(\d{3})");
+                    string ua = Regex.Match(s, "(?im)^user-agent:\\s*([^\\r\\n]+)").Groups[1].Value.Trim();
+                    string sv = Regex.Match(s, "(?im)^server:\\s*([^\\r\\n]+)").Groups[1].Value.Trim();
+                    string ct = Regex.Match(s, "(?im)^content-type:\\s*([^\\r\\n]+)").Groups[1].Value.Trim();
+                    string loc = Regex.Match(s, "(?im)^location:\\s*([^\\r\\n]+)").Groups[1].Value.Trim();
+                    pf.Art = "HTTP";
+                    pf.Agent = ua.Length > 90 ? ua.Substring(0, 90) : ua;
+                    pf.Server = sv.Length > 50 ? sv.Substring(0, 50) : sv;
+                    pf.Redaktionen =
+                        Regex.Matches(s, "(?im)^(cookie|set-cookie|authorization|proxy-authorization|x-api-key|password|passwd|token)\\s*:").Count +
+                        Regex.Matches(s, "(?i)(password|passwd|token|api_key|apikey)=[^&\\s]+").Count +
+                        Regex.Matches(s, @"(?i)bearer\s+[a-z0-9._-]+").Count;
+                    StringBuilder det = new StringBuilder();
+                    if (method.Success) det.Append(method.Groups[1].Value).Append(' ').Append(method.Groups[2].Value);
+                    else if (status.Success) det.Append("Antwort ").Append(status.Groups[1].Value);
+                    if (ct.Length > 0) det.Append(" · ").Append(ct);
+                    if (sv.Length > 0) det.Append(" · ").Append(sv);
+                    if (loc.Length > 0) det.Append(" → ").Append(loc);
+                    pf.Details = det.ToString();
+                    List<string> warn = new List<string>();
+                    if (Regex.IsMatch(s, @"(?im)^authorization:\s*basic")) warn.Add("Basic-Auth im Klartext");
+                    if (Regex.IsMatch(s, @"(?im)^upgrade:\s*websocket")) warn.Add("WebSocket-Upgrade");
+                    if (Regex.IsMatch(s, "(?i)(password|passwd|token|api_key|apikey)=")) warn.Add("Zugangsdaten im Klartext");
+                    pf.Warnungen = string.Join(", ", warn.ToArray());
+                    return pf;
+                }
+                if (e.Proto == 6 && (e.Dport == 1883 || e.Sport == 1883) && e.L4 + 2 <= d.Length)
+                {
+                    int thl = (d[e.L4 + 12] >> 4) * 4;
+                    int p = e.L4 + thl;
+                    if (p + 2 > d.Length) return null;
+                    int typ = d[p] >> 4;
+                    string topic = typ == 3 ? "PUBLISH" : typ == 8 ? "SUBSCRIBE" : typ == 1 ? "CONNECT" : "MSG-Typ " + typ;
+                    if (typ == 3 && p + 5 <= d.Length)
+                    {
+                        int tl = (d[p + 2] << 8) | d[p + 3];
+                        if (p + 4 + tl <= d.Length) topic = Encoding.ASCII.GetString(d, p + 4, tl);
+                    }
+                    pf.Art = "MQTT";
+                    pf.Details = topic.Length > 90 ? topic.Substring(0, 90) : topic;
+                    return pf;
+                }
+                if (e.Proto == 17 && (e.Dport == 123 || e.Sport == 123) && e.L4 < d.Length)
+                {
+                    int v = d[e.L4], vn = (v >> 3) & 7, mode = v & 7;
+                    pf.Art = "NTP";
+                    pf.Details = "NTPv" + vn + " " + (mode == 3 ? "Client" : mode == 4 ? "Server" : "Modus " + mode);
+                    return pf;
+                }
+                return null;
+            }
+            catch { return null; }
         }
 
         // Auffaellige Pakete, die im Reiter Probleme gemeldet werden
@@ -1513,7 +1651,22 @@ namespace FbMonitorNative
                 if (PayloadEnabled)
                 {
                     string payload = Tools.ExtractPayload(data, e);
-                    if (payload != null && f.Payloads.Count < 24 && !f.Payloads.Contains(payload)) f.Payloads.Add(payload);
+                    if (payload != null && f.Payloads.Count < 24 && !f.Payloads.Contains(payload))
+                    {
+                        f.Payloads.Add(payload);
+                        PayloadFacts pf = Tools.ParsePayloadFacts(data, e) ?? new PayloadFacts();
+                        f.Facts.Add(pf);
+                        // Geraeteerkennung: Server-Header von Geraeten im Netz merken
+                        if (!string.IsNullOrEmpty(pf.Server) && Tools.IsPrivate(e.Src) && string.IsNullOrEmpty(df.HttpServer))
+                            df.HttpServer = pf.Server;
+                        if (!string.IsNullOrEmpty(pf.Agent) && Tools.IsPrivate(e.Src) && df.Agents.Count < 5)
+                        {
+                            int an; df.Agents.TryGetValue(pf.Agent, out an); df.Agents[pf.Agent] = an + 1;
+                        }
+                        if (!string.IsNullOrEmpty(pf.Warnungen) && Issue != null &&
+                            reportedIssues.Add("PAYLOAD|" + f.Src + "|" + f.Dst + "|" + pf.Warnungen))
+                            Issue("Warnung", pf.Warnungen + " von " + f.Src + " an " + f.Dst);
+                    }
                 }
                 if (Issue != null)
                 {
@@ -2559,6 +2712,7 @@ namespace FbMonitorNative
         private TabPage issuesTab;
         private DataGridView dgPayload;
         private TextBox payloadDetail;
+        private TextBox payloadSearch;
         private string selectedPayloadKey;
         private bool payloadSyncing;
         private Button btnClearFilter;
@@ -2961,8 +3115,8 @@ namespace FbMonitorNative
             chkPayload = new CheckBox { AutoSize = false, Width = 72, Checked = payloadEnabled, FlatStyle = FlatStyle.Flat, BackColor = Theme.Bg, ForeColor = Theme.TextColor, Height = 22, Margin = new Padding(2, 2, 2, 2) };
             SetText(chkPayload, "Payload", "Payload");
             ToolTip payloadTip = new ToolTip();
-            SetTip(payloadTip, chkPayload, "Klartext-Inhalte von DNS und HTTP anzeigen (standardmäßig aus). Cookies, Tokens und Passwörter werden entfernt; es wird nichts geloggt.",
-                                          "Show plain-text DNS and HTTP content (off by default). Cookies, tokens and passwords are removed; nothing is logged.");
+            SetTip(payloadTip, chkPayload, "Klartext-Inhalte von DNS, HTTP, MQTT und NTP anzeigen (standardmäßig aus). Cookies, Tokens und Passwörter werden entfernt; es wird nichts geloggt.",
+                                          "Show plain-text DNS, HTTP, MQTT and NTP content (off by default). Cookies, tokens and passwords are removed; nothing is logged.");
             chkPayload.CheckedChanged += delegate
             {
                 payloadEnabled = chkPayload.Checked;
@@ -3409,15 +3563,23 @@ namespace FbMonitorNative
             tabs.TabPages.Add(tpIssues);
             TabPage tpPayload = new TabPage("Payload") { BackColor = Theme.Card, ForeColor = Theme.TextColor };
             SetText(tpPayload, "Payload", "Payload");
-            dgPayload = MakeGrid("Zeit", "Von (Gerät)", "Nach", "Inhalt");
+            dgPayload = MakeGrid("Zeit", "Von (Gerät)", "Nach", "Art", "Details", "Warnung", "Redakt.", "Inhalt");
             SetHeader(dgPayload, 0, "Zeit", "Time");
             SetHeader(dgPayload, 1, "Von (Gerät)", "From (device)");
             SetHeader(dgPayload, 2, "Nach", "To");
-            SetHeader(dgPayload, 3, "Inhalt", "Content");
-            dgPayload.Columns[0].FillWeight = 40;
-            dgPayload.Columns[1].FillWeight = 70;
-            dgPayload.Columns[2].FillWeight = 70;
-            dgPayload.Columns[3].FillWeight = 210;
+            SetHeader(dgPayload, 3, "Art", "Type");
+            SetHeader(dgPayload, 4, "Details", "Details");
+            SetHeader(dgPayload, 5, "Warnung", "Warning");
+            SetHeader(dgPayload, 6, "Redakt.", "Redact.");
+            SetHeader(dgPayload, 7, "Inhalt", "Content");
+            dgPayload.Columns[0].FillWeight = 35;
+            dgPayload.Columns[1].FillWeight = 60;
+            dgPayload.Columns[2].FillWeight = 60;
+            dgPayload.Columns[3].FillWeight = 40;
+            dgPayload.Columns[4].FillWeight = 120;
+            dgPayload.Columns[5].FillWeight = 70;
+            dgPayload.Columns[6].FillWeight = 35;
+            dgPayload.Columns[7].FillWeight = 120;
             dgPayload.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
             dgPayload.MultiSelect = false;
             dgPayload.DefaultCellStyle.WrapMode = DataGridViewTriState.False;
@@ -3437,11 +3599,43 @@ namespace FbMonitorNative
                 if (dgPayload.CurrentRow == null || !(dgPayload.CurrentRow.Tag is string[])) return;
                 string[] tag = (string[])dgPayload.CurrentRow.Tag;
                 selectedPayloadKey = tag[0];
-                payloadDetail.Text = tag[1];
+                StringBuilder d = new StringBuilder();
+                if (tag.Length > 2 && tag[2].Length > 0) d.Append(Lang.T("Art", "Type")).Append(": ").AppendLine(tag[2]);
+                if (tag.Length > 3 && tag[3].Length > 0) d.Append(Lang.T("Details", "Details")).Append(": ").AppendLine(tag[3]);
+                if (tag.Length > 4 && tag[4].Length > 0) d.Append(Lang.T("Warnung", "Warning")).Append(": ").AppendLine(tag[4]);
+                if (tag.Length > 5 && tag[5] != "0") d.Append(Lang.T("Redaktionen", "Redactions")).Append(": ").AppendLine(tag[5]);
+                if (d.Length > 0) d.AppendLine();
+                payloadDetail.Text = d.ToString() + tag[1];
             };
             Panel payloadPanel = new Panel { Dock = DockStyle.Fill };
             payloadPanel.Controls.Add(dgPayload);
             payloadPanel.Controls.Add(payloadDetail);
+            // Suche + Export in einer Zeile über der Payload-Tabelle
+            FlowLayoutPanel ptools = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Top, Height = 30, WrapContents = false, BackColor = Theme.Card,
+                Padding = new Padding(2, 3, 2, 2), Margin = Padding.Empty
+            };
+            Label psearchLabel = new Label { Text = Lang.T("Suche:", "Search:"), Width = 52, Height = 23,
+                ForeColor = Theme.Muted, Font = new Font("Segoe UI", 9), TextAlign = ContentAlignment.MiddleLeft,
+                Margin = new Padding(2, 3, 2, 1) };
+            SetText(psearchLabel, "Suche:", "Search:");
+            payloadSearch = new TextBox { Width = 150, BackColor = Theme.Input, ForeColor = Theme.TextColor,
+                Font = new Font("Segoe UI", 9), BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(2, 1, 2, 1) };
+            payloadSearch.TextChanged += delegate { UiTick(this, EventArgs.Empty); };
+            SetTip(filterTip, payloadSearch, "Gerät, Ziel, Art, Details oder Stichwort im Payload suchen",
+                                          "Search device, target, type, details or keyword in payload");
+            Button pbtnExport = new Button { FlatStyle = FlatStyle.Flat, Height = 24, Width = 140,
+                BackColor = Theme.Btn, ForeColor = Theme.TextColor, Margin = new Padding(6, 1, 2, 1) };
+            SetText(pbtnExport, "Payload-Export", "Payload export");
+            SetTip(filterTip, pbtnExport, "Redigierte Payload-Einträge als HTML-Datei im Rechner-Ordner speichern.",
+                                          "Save redacted payload entries as an HTML file in the computer folder.");
+            pbtnExport.Click += delegate { ExportPayloadHtml(); };
+            ptools.Controls.Add(psearchLabel);
+            ptools.Controls.Add(payloadSearch);
+            ptools.Controls.Add(pbtnExport);
+            payloadPanel.Controls.Add(ptools);
+            payloadPanel.Controls.SetChildIndex(ptools, 1);
             tpPayload.Controls.Add(payloadPanel);
             SetTip(filterTip, tpPayload, "Klartext-Inhalte erscheinen nur, wenn oben 'Payload' aktiviert ist. Sensible Felder werden entfernt.",
                                          "Plain-text content only appears when 'Payload' is enabled above. Sensitive fields are removed.");
@@ -3579,6 +3773,64 @@ namespace FbMonitorNative
                 h.AppendLine("</table></body></html>");
                 File.WriteAllText(path, h.ToString(), Encoding.UTF8);
                 Status(Lang.T("HTML-Export gespeichert: ", "HTML export saved: ") + path);
+            }
+            catch (Exception ex) { Status(Lang.T("Export fehlgeschlagen: ", "Export failed: ") + ex.Message); }
+        }
+
+        // Redigierte Payload-Eintraege als HTML (hell/dunkel je nach Design)
+        private void ExportPayloadHtml()
+        {
+            try
+            {
+                string dir = Path.GetDirectoryName(settingsPath);
+                string path = Path.Combine(dir, "payload_" + DateTime.Now.ToString("yyyyMMdd_HHmmss", De) + ".html");
+                StringBuilder h = new StringBuilder();
+                h.AppendLine("<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\">");
+                h.AppendLine("<title>FBLM - " + Lang.T("Payload", "Payload") + "</title>");
+                string bg = Theme.Light ? "#f5f7fa" : "#0b1524";
+                string fg = Theme.Light ? "#1e293b" : "#e8f0fc";
+                string border = Theme.Light ? "#cbd5e1" : "#26405c";
+                string thBg = Theme.Light ? "#e7edf4" : "#16283f";
+                string even = Theme.Light ? "#ffffff" : "#101e31";
+                h.AppendLine("<style>body{font-family:'Segoe UI',Arial;background:" + bg + ";color:" + fg + ";margin:20px}" +
+                             "table{border-collapse:collapse;width:100%}th,td{border:1px solid " + border + ";padding:5px;text-align:left;vertical-align:top}" +
+                             "th{background:" + thBg + "}tr:nth-child(even){background:" + even + "}" +
+                             "pre{white-space:pre-wrap;word-break:break-word;font-family:Consolas,monospace;margin:0;font-size:12px}" +
+                             ".w{color:#dc2626;font-weight:bold}</style></head><body>");
+                h.AppendLine("<h2>FBLM - " + Lang.T("Payload", "Payload") + " - " +
+                             DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss", De) + "</h2>");
+                h.AppendLine("<p>" + WebUtility.HtmlEncode(Lang.T(
+                    "Sensible Felder sind automatisch entfernt (Spalte Redakt.). Nichts wurde geloggt oder gespeichert.",
+                    "Sensitive fields are removed automatically (Redact. column). Nothing was logged or stored.")) + "</p>");
+                if (dgPayload.Rows.Count == 0)
+                {
+                    h.AppendLine("<p>" + WebUtility.HtmlEncode(Lang.T(
+                        "Keine Einträge - ist 'Payload' oben aktiviert?", "No entries - is 'Payload' enabled above?")) + "</p>");
+                }
+                h.AppendLine("<table><tr>");
+                foreach (DataGridViewColumn c in dgPayload.Columns)
+                    h.Append("<th>").Append(WebUtility.HtmlEncode(c.HeaderText)).Append("</th>");
+                h.AppendLine("</tr>");
+                foreach (DataGridViewRow r in dgPayload.Rows)
+                {
+                    string[] tag = r.Tag as string[];
+                    h.Append("<tr>");
+                    for (int i = 0; i < dgPayload.Columns.Count; i++)
+                    {
+                        object v = r.Cells[i].FormattedValue ?? r.Cells[i].Value;
+                        string s = v == null ? "" : v.ToString();
+                        if (i == dgPayload.Columns.Count - 1 && tag != null && tag.Length > 1)
+                            h.Append("<td><pre>").Append(WebUtility.HtmlEncode(tag[1])).Append("</pre></td>");
+                        else if (i == 5 && s.Length > 0)
+                            h.Append("<td class=\"w\">").Append(WebUtility.HtmlEncode(s)).Append("</td>");
+                        else
+                            h.Append("<td>").Append(WebUtility.HtmlEncode(s)).Append("</td>");
+                    }
+                    h.AppendLine("</tr>");
+                }
+                h.AppendLine("</table></body></html>");
+                File.WriteAllText(path, h.ToString(), Encoding.UTF8);
+                Status(Lang.T("Payload-Export gespeichert: ", "Payload export saved: ") + path);
             }
             catch (Exception ex) { Status(Lang.T("Export fehlgeschlagen: ", "Export failed: ") + ex.Message); }
         }
@@ -4648,6 +4900,8 @@ namespace FbMonitorNative
             {
                 if (df.Agents.Count > 0)
                     s.Append("HTTP-Agent: ").Append(string.Join(" · ", df.Agents.OrderByDescending(k => k.Value).Take(3).Select(k => k.Key))).Append('\n');
+                if (!string.IsNullOrEmpty(df.HttpServer))
+                    s.Append("HTTP-Server: ").Append(df.HttpServer).Append('\n');
                 if (df.Codes.Count > 0)
                     s.Append("HTTP-Status: ").Append(string.Join(", ", df.Codes.OrderByDescending(k => k.Value)
                         .Select(k => k.Key + " (" + k.Value + ")").Take(5))).Append('\n');
@@ -4931,12 +5185,12 @@ Unter dem Verbindungs-Fenster stehen der Protokoll-Balken, die Prozent-Verteilun
 • Klick auf einen Spaltenkopf sortiert; ein Pfeil zeigt die Richtung, nochmal klicken kehrt sie um. Sortierung und Scrollposition bleiben beim Aktualisieren erhalten.
 • HTML-Export speichert die Verbindungen und die Prozent-Verteilung als HTML-Datei im Rechner-Unterordner (nur lokal).
 • Namen und Hersteller kommen automatisch aus der Box, aus DHCP-Hostnamen, aus DNS-Antworten (IP → Domain) oder aus der lokal gespeicherten Zuordnung — eine manuelle Eingabe ist nicht nötig.
-• Schalter Payload (standardmäßig aus): zeigt im Register Payload Klartext von DNS und HTTP. Cookies, Tokens und Passwörter werden automatisch entfernt; es wird nichts geloggt. TLS-Inhalte bleiben verschlüsselt und werden nicht angezeigt.
+• Schalter Payload (standardmäßig aus): zeigt im Register Payload Klartext von DNS, HTTP, MQTT und NTP. Zu jedem Eintrag stehen Art, Details (z. B. Query-Typ und Antwort-IPs bei DNS, Methode/Status/Server bei HTTP, MQTT-Topic, NTP-Version), Warnungen (NXDOMAIN, DNS-Tunnel-Verdacht, Basic-Auth oder Zugangsdaten im Klartext, WebSocket) und die Anzahl entfernter sensibler Felder. Das Suchfeld filtert nach Gerät, Ziel, Art oder Stichwort; der Payload-Export speichert alles redigiert als HTML-Datei im Rechner-Unterordner. Cookies, Tokens und Passwörter werden automatisch entfernt; es wird nichts geloggt. TLS-Inhalte bleiben verschlüsselt und werden nicht angezeigt.
 
 UNTEN LINKS
 Pro Gerät = jedes Gerät mit Hersteller und Paketanzahl. Spaltenbreiten können mit der Maus angepasst werden; der System-Hinweis steht im Geräteprofil. «Zufalls-MAC» kennzeichnet Geräte im Privatsphäre-Modus. Doppelklick öffnet das Geräteprofil. Log = Ereignisse und Fehler.
 GERÄTEPROFIL (Doppelklick auf ein Gerät in Verbindungen oder Pro Gerät)
-Zeigt live: Name, IP, MAC, Hersteller, vermutetes System, Status (aktiv/Leerlauf/inaktiv), erster und letzter Kontakt, Pakete, Volumen, aktuelle Rate, Inhalte-Kategorien, erkannte Dienste (mDNS/SSDP) und genutzte DNS-Server. Zusätzlich: HTTP-User-Agent und Statuscodes, TCP-Kennzahlen (SYN/SYN-ACK/RST/SYN erneut/ohne Antwort), TLS-JA3-Fingerprint mit TLS-Version/ALPN/GREASE, DHCP-Lease mit Router/DNS/Domäne/Client-ID sowie Broadcast-/Multicast-Last (auch mDNS/SSDP-Pakete). Darunter stehen alle Ziele (nicht nur die größten) mit aufgelöstem Namen bzw. Domain, Ziel-IP, Kategorie, Protokoll, Upload, Download, Paketanzahl, Land (Flagge) und letztem Kontakt — sortierbar und per Spaltenzug breitenverstellbar. Über der Zieltabelle zeigt ein kleines Chart den Aktivitätsverlauf des Geräts (2-Sekunden-Fenster). Rechtsklick auf ein Ziel öffnet ein Menü: die IP im Standardbrowser suchen (Standard: DuckDuckGo, Suchdienst in der INI unter [Search] einstellbar), `http://IP` öffnen oder die IP kopieren. Fensterposition und -größe werden gespeichert; das Profil folgt dem hellen/dunklen Design.
+Zeigt live: Name, IP, MAC, Hersteller, vermutetes System, Status (aktiv/Leerlauf/inaktiv), erster und letzter Kontakt, Pakete, Volumen, aktuelle Rate, Inhalte-Kategorien, erkannte Dienste (mDNS/SSDP) und genutzte DNS-Server. Zusätzlich: HTTP-User-Agent und Statuscodes, HTTP-Server-Header von Geräten im Netz, TCP-Kennzahlen (SYN/SYN-ACK/RST/SYN erneut/ohne Antwort), TLS-JA3-Fingerprint mit TLS-Version/ALPN/GREASE, DHCP-Lease mit Router/DNS/Domäne/Client-ID sowie Broadcast-/Multicast-Last (auch mDNS/SSDP-Pakete). Darunter stehen alle Ziele (nicht nur die größten) mit aufgelöstem Namen bzw. Domain, Ziel-IP, Kategorie, Protokoll, Upload, Download, Paketanzahl, Land (Flagge) und letztem Kontakt — sortierbar und per Spaltenzug breitenverstellbar. Über der Zieltabelle zeigt ein kleines Chart den Aktivitätsverlauf des Geräts (2-Sekunden-Fenster). Rechtsklick auf ein Ziel öffnet ein Menü: die IP im Standardbrowser suchen (Standard: DuckDuckGo, Suchdienst in der INI unter [Search] einstellbar), `http://IP` öffnen oder die IP kopieren. Fensterposition und -größe werden gespeichert; das Profil folgt dem hellen/dunklen Design.
 Probleme = gesammelte Fehler und Warnungen (neueste zuerst), farblich nach Schwere. Rechtsklick auf eine Meldung zeigt Details (Gerät, Fakten, passende Verbindungen, Log-Auszug), filtert das Gerät, öffnet sein Profil, springt ins Log oder kopiert die Meldung. Auch auffällige Pakete werden gemeldet: ICMP nicht erreichbar/Redirect/Zeitüberschreitung sowie DNS-Fehler (z. B. NXDOMAIN). DoH-/DoT-Hinweise zeigen, wenn ein Gerät verschlüsseltes DNS an einen externen Anbieter richtet — je Gerät und Ziel nur einmal. Ein MAC-Wechsel bei derselben IP (etwa durch Zufalls-MAC) wird ebenfalls als Hinweis gemeldet. Weitere Hinweise: Portscan (viele Ports in 10 Sekunden), SYN ohne SYN-ACK, RST ohne Verbindung, HTTP-5xx-Fehler und ein zweiter DHCP-Server im Netz. Die kompakten Box-Daten stehen oben rechts. Ist oben 'Melden' aktiviert, erscheint jedes neue Problem zusätzlich als Windows-Benachrichtigung neben der Uhr — auch bei minimiertem Fenster; ein Klick auf die Meldung öffnet diese Registerkarte.
 
 TRAFFIC ÜBER ZEIT
@@ -5046,12 +5300,12 @@ Below the connections are the protocol bar, the percentage distribution and the 
 • Click a column header to sort; click again to reverse. Sorting and scroll position survive updates.
 • HTML export saves the connections and the percentage distribution as an HTML file in the computer subfolder (local only).
 • Names and vendors come from the box, DHCP host names, DNS answers (IP to domain) or local storage - no manual entry needed.
-• Payload switch (off by default): shows plain text from DNS and HTTP in the Payload tab. Cookies, tokens and passwords are removed; nothing is logged. TLS content stays encrypted and is not shown.
+• Payload switch (off by default): shows plain text from DNS, HTTP, MQTT and NTP in the Payload tab. Each entry has a type, details (e.g. query type and answer IPs for DNS, method/status/server for HTTP, MQTT topic, NTP version), warnings (NXDOMAIN, DNS tunnelling suspicion, basic auth or credentials in clear text, WebSocket) and the number of removed sensitive fields. The search box filters by device, target, type or keyword; the payload export saves everything redacted as an HTML file in the computer subfolder. Cookies, tokens and passwords are removed; nothing is logged. TLS content stays encrypted and is not shown.
 
 BOTTOM LEFT
 Per device = each device with vendor and packet count. Column widths are adjustable; the system hint is in the device profile. «Random MAC» marks privacy mode. Double-click opens the device profile. Log = events and errors.
 DEVICE PROFILE (double-click a device in Connections or Per device)
-Shows live: name, IP, MAC, vendor, suspected system, status, first and last contact, packets, volume, current rate, content categories, detected services and DNS servers. Also HTTP user agent/status codes, TCP counters (SYN/SYN-ACK/RST/retries/no reply), TLS JA3 fingerprint with version/ALPN/GREASE, DHCP lease with router/DNS/domain/client ID and broadcast/multicast load. Below are ALL destinations with resolved name/domain, IP, category, protocol, upload, download, packets, country (flag) and last contact - sortable and resizable. A small chart above the destination table shows the device activity over time (2-second intervals). Right-click a destination: search the IP in the default browser (DuckDuckGo by default, configurable under [Search] in the INI), open http://IP or copy the IP. Window position and size are saved; the profile follows the light/dark theme.
+Shows live: name, IP, MAC, vendor, suspected system, status, first and last contact, packets, volume, current rate, content categories, detected services and DNS servers. Also HTTP user agent/status codes, HTTP server headers of devices in the network, TCP counters (SYN/SYN-ACK/RST/retries/no reply), TLS JA3 fingerprint with version/ALPN/GREASE, DHCP lease with router/DNS/domain/client ID and broadcast/multicast load. Below are ALL destinations with resolved name/domain, IP, category, protocol, upload, download, packets, country (flag) and last contact - sortable and resizable. A small chart above the destination table shows the device activity over time (2-second intervals). Right-click a destination: search the IP in the default browser (DuckDuckGo by default, configurable under [Search] in the INI), open http://IP or copy the IP. Window position and size are saved; the profile follows the light/dark theme.
 Issues = collected errors and warnings (newest first), coloured by severity. Right-click an issue shows details (device, facts, related connections, log excerpt), filters the device, opens its profile, jumps to the log or copies the message. Unusual packets are reported too: ICMP unreachable/redirect/time exceeded and DNS errors (e.g. NXDOMAIN). DoH/DoT hints show encrypted DNS at an external provider - once per device and target. MAC changes on the same IP, port scans (many ports in 10 seconds), SYN without SYN-ACK, RST without connection, HTTP 5xx errors and a second DHCP server are reported as well. Compact box data is at the top right. With 'Notify' enabled in the header, every new issue also appears as a Windows notification near the clock - even when minimized; clicking the message opens this tab.
 
 TRAFFIC OVER TIME
@@ -5322,6 +5576,7 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             dgPayload.SuspendLayout();
             dgPayload.Rows.Clear();
             DataGridViewRow selected = null;
+            string term = payloadSearch != null ? payloadSearch.Text.Trim() : "";
             if (payloadEnabled)
             {
                 foreach (Flow f in flows)
@@ -5332,18 +5587,30 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                     for (int pi = 0; pi < f.Payloads.Count; pi++)
                     {
                         string payload = f.Payloads[pi];
+                        PayloadFacts pf = pi < f.Facts.Count ? f.Facts[pi] : null;
                         string key = baseKey + "#" + pi;
                         string preview = payload;
                         int nl = preview.IndexOf('\n');
                         if (nl >= 0) preview = preview.Substring(0, nl);
                         if (preview.Length > 110) preview = preview.Substring(0, 110) + " …";
+                        string art = pf != null ? pf.Art : "";
+                        string det = pf != null ? pf.Details : "";
+                        string warn = pf != null ? pf.Warnungen : "";
+                        string red = pf != null && pf.Redaktionen > 0 ? pf.Redaktionen.ToString() : "";
+                        // Suche: Name, Ziel, Art, Details und Inhalt
+                        if (term.Length > 0)
+                        {
+                            string hay = LabelOf(f.Src) + " " + f.Src + " " + LabelOf(f.Dst) + " " + f.Dst + " " +
+                                         art + " " + det + " " + warn + " " + payload;
+                            if (hay.IndexOf(term, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                        }
                         DataGridViewRow row = dgPayload.Rows[
                             dgPayload.Rows.Add(
                                 f.Last > 0 ? Tools.TimeText(f.Last) : "-",
                                 LabelOf(f.Src),
                                 LabelOf(f.Dst) + ":" + f.Dport,
-                                preview)];
-                        row.Tag = new string[] { key, payload };
+                                art, det, warn, red, preview)];
+                        row.Tag = new string[] { key, payload, art, det, warn, red };
                         if (selected == null && key == selectedPayloadKey) selected = row;
                     }
                 }

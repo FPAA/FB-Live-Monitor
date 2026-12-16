@@ -17,7 +17,8 @@ Native Windows-App zur **Live-Überwachung des FRITZBox-Netzwerkverkehrs**: Welc
 - **Geräteprofil:** Doppelklick auf ein Gerät zeigt Fakten (OS-Hinweise, DHCP, TLS, MAC) sowie ein Timeline-Chart und alle Ziele — Rechtsklick sucht per DuckDuckGo oder öffnet `http://IP`
 - **Probleme automatisch erkannt:** ICMP-/DNS-Fehler, MAC-Wechsel (Zufalls-MAC), Portscan, SYN ohne SYN-ACK, RST, HTTP-5xx, zweiter DHCP-Server (Rogue-DHCP), DoH/DoT-Hinweise — optional als Windows-Benachrichtigung
 - **Namen & Hersteller:** DNS/mDNS/SSDP-Namen, OUI-Herstellererkennung über austauschbare `FB-Live-Monitor.ini`
-- **Suche & Filter & Export:** Volltextsuche über alle Verbindungen, Filter pro Gerät, HTML-Export (designabhängig hell/dunkel)
+- **Suche & Filter & Export:** Volltextsuche über alle Verbindungen, Filter pro Gerät, HTML-Export (designabhängig hell/dunkel) — Suche, Export und Filter liegen zusammen in einer Werkzeugzeile
+- **Payload-Analyse (optional):** Klartext von DNS, HTTP, MQTT und NTP mit Details (Query-Typ und Antwort-IPs, Methode/Status/Content-Type/Server, MQTT-Topic, NTP-Version), Warnungen (NXDOMAIN, DNS-Tunnel-Verdacht, Basic-Auth oder Zugangsdaten im Klartext, WebSocket) und Redaktions-Zähler; Payload-Suche und eigener HTML-Export. Standardmäßig aus, sensible Felder werden automatisch entfernt, nie geloggt
 - **Oberfläche:** dunkel/hell, Deutsch/Englisch, Kompakt-Infos zur Box in der Kopfleiste
 - **Datenschutz zuerst:** alles passiv, keine Passwörter/SIDs in Logs, Runtime-Daten nur lokal im Rechner-Ordner, GeoIP optional (nur öffentliche Ziel-IP an ip-api.com), Payload-Anzeige standardmäßig aus und redigiert, nie geloggt
 
@@ -81,7 +82,8 @@ Your FB can capture all data packets in Wireshark format for diagnostic purposes
 - Live connection table (client → destination) with country flags, categories, stable sorting/selection
 - Per-device profile: facts, timeline chart, all destinations, right-click search (`http://IP`, DuckDuckGo)
 - Automatic issue detection: ICMP/DNS errors, MAC changes, port scans, SYN without SYN-ACK, RST, HTTP 5xx, rogue DHCP, DoH/DoT hints — optional Windows notifications
-- Search, per-device filter, HTML export; dark/light theme, German/English UI
+- Search, per-device filter and HTML export in one toolbar row; dark/light theme, German/English UI
+- Optional payload analysis: plain text from DNS, HTTP, MQTT and NTP with details (query type and answer IPs, method/status/content-type/server, MQTT topic, NTP version), warnings (NXDOMAIN, DNS tunnelling suspicion, basic auth or credentials in clear text, WebSocket) and redaction counters; payload search and its own HTML export. Off by default, sensitive fields removed automatically, never logged
 - Privacy first: fully passive, passwords/SIDs never logged, runtime files stay local, GeoIP optional (public destination IP only, ip-api.com), payload view off by default and redacted
 - The **FB** button next to **Start** opens the box's capture page in your browser — already logged in when a session is active (SID in the URL, local only); right-click offers the classic page as well
 
