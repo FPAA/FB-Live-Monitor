@@ -112,6 +112,7 @@ namespace FbMonitorNative
         public int Redaktionen;
         public string Agent = "";
         public string Server = "";
+        public readonly List<string> Extra = new List<string>();
     }
 
     // Gesammelte Hinweise pro Geraet (passiv aus Paketen)
@@ -611,6 +612,11 @@ namespace FbMonitorNative
                     }
                     pf.Art = "DNS";
                     pf.Details = det.ToString().Trim();
+                    if (!string.IsNullOrEmpty(name)) pf.Extra.Add(Lang.T("Frage", "Query") + ": " + name);
+                    if (tn.Length > 0) pf.Extra.Add(Lang.T("Typ", "Type") + ": " + tn);
+                    if (ans != null)
+                        for (int i = 0; i + 1 < ans.Length && i < 8; i += 2)
+                            pf.Extra.Add(Lang.T("Antwort", "Answer") + ": " + ans[i + 1] + " -> " + ans[i]);
                     List<string> warn = new List<string>();
                     if ((flags & 0x0f) == 3) warn.Add("NXDOMAIN");
                     if (!string.IsNullOrEmpty(name))
@@ -650,6 +656,18 @@ namespace FbMonitorNative
                     if (sv.Length > 0) det.Append(" · ").Append(sv);
                     if (loc.Length > 0) det.Append(" → ").Append(loc);
                     pf.Details = det.ToString();
+                    // Zusaetzliche Felder fuer die Detail-Anzeige (nie Cookies/Tokens/Passwoerter)
+                    string host = Regex.Match(s, "(?im)^host:\\s*([^\\r\\n]+)").Groups[1].Value.Trim();
+                    string clen = Regex.Match(s, "(?im)^content-length:\\s*([^\\r\\n]+)").Groups[1].Value.Trim();
+                    if (method.Success) pf.Extra.Add(Lang.T("Methode", "Method") + ": " + method.Groups[1].Value);
+                    if (method.Success) pf.Extra.Add(Lang.T("Pfad", "Path") + ": " + method.Groups[2].Value);
+                    if (status.Success) pf.Extra.Add(Lang.T("Status", "Status") + ": " + status.Groups[1].Value);
+                    if (host.Length > 0) pf.Extra.Add("Host: " + host);
+                    if (pf.Agent.Length > 0) pf.Extra.Add("User-Agent: " + pf.Agent);
+                    if (pf.Server.Length > 0) pf.Extra.Add("Server: " + pf.Server);
+                    if (ct.Length > 0) pf.Extra.Add("Content-Type: " + ct);
+                    if (clen.Length > 0) pf.Extra.Add("Content-Length: " + clen);
+                    if (loc.Length > 0) pf.Extra.Add("Location: " + loc);
                     List<string> warn = new List<string>();
                     if (Regex.IsMatch(s, @"(?im)^authorization:\s*basic")) warn.Add("Basic-Auth im Klartext");
                     if (Regex.IsMatch(s, @"(?im)^upgrade:\s*websocket")) warn.Add("WebSocket-Upgrade");
@@ -671,6 +689,9 @@ namespace FbMonitorNative
                     }
                     pf.Art = "MQTT";
                     pf.Details = topic.Length > 90 ? topic.Substring(0, 90) : topic;
+                    pf.Extra.Add(Lang.T("MQTT-Typ", "MQTT type") + ": " +
+                        (typ == 3 ? "PUBLISH" : typ == 8 ? "SUBSCRIBE" : typ == 1 ? "CONNECT" : "TYP " + typ));
+                    pf.Extra.Add(Lang.T("Topic", "Topic") + ": " + pf.Details);
                     return pf;
                 }
                 if (e.Proto == 17 && (e.Dport == 123 || e.Sport == 123) && e.L4 < d.Length)
@@ -678,6 +699,8 @@ namespace FbMonitorNative
                     int v = d[e.L4], vn = (v >> 3) & 7, mode = v & 7;
                     pf.Art = "NTP";
                     pf.Details = "NTPv" + vn + " " + (mode == 3 ? "Client" : mode == 4 ? "Server" : "Modus " + mode);
+                    pf.Extra.Add(Lang.T("Version", "Version") + ": NTPv" + vn);
+                    pf.Extra.Add(Lang.T("Modus", "Mode") + ": " + mode);
                     return pf;
                 }
                 return null;
@@ -2374,13 +2397,18 @@ namespace FbMonitorNative
             if (b.Width > 300 && b.Height > 200 && Screen.AllScreens.Any(sc => sc.Bounds.IntersectsWith(b)))
             {
                 StartPosition = FormStartPosition.Manual;
-                Bounds = new Rectangle(b.X, b.Y, Math.Max(b.Width, 980), Math.Max(b.Height, 820));
+                Bounds = new Rectangle(b.X, b.Y, Math.Max(b.Width, 600), Math.Max(b.Height, 400));
             }
             else
             {
                 StartPosition = FormStartPosition.CenterParent;
                 Size = new Size(980, 820);
             }
+            MinimumSize = new Size(600, 400);
+            ResizeEnd += delegate
+            {
+                owner.SaveProfileBounds(WindowState == FormWindowState.Normal ? Bounds : RestoreBounds);
+            };
             FormClosing += delegate
             {
                 tick.Stop();
@@ -2795,6 +2823,7 @@ namespace FbMonitorNative
         private DataGridView dgPayload;
         private TextBox payloadDetail;
         private TextBox payloadSearch;
+        private TextBox issueSearch;
         private string selectedPayloadKey;
         private bool payloadSyncing;
         private Button btnClearFilter;
@@ -3562,11 +3591,9 @@ namespace FbMonitorNative
             dgDevs.Font = new Font("Segoe UI", 10);
             dgDevs.Columns[0].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
             dgDevs.Columns[0].FillWeight = 100;
-            dgDevs.Columns[1].AutoSizeMode = DataGridViewAutoSizeColumnMode.None;
-            dgDevs.Columns[1].Width = 110;
+            dgDevs.Columns[1].AutoSizeMode = DataGridViewAutoSizeColumnMode.AllCells;
             dgDevs.Columns[2].Visible = false;
-            dgDevs.Columns[3].AutoSizeMode = DataGridViewAutoSizeColumnMode.None;
-            dgDevs.Columns[3].Width = 95;
+            dgDevs.Columns[3].AutoSizeMode = DataGridViewAutoSizeColumnMode.AllCells;
             for (int i = 0; i < dgDevs.Columns.Count; i++)
                 dgDevs.Columns[i].SortMode = DataGridViewColumnSortMode.Programmatic;
             dgDevs.ColumnHeaderMouseClick += delegate(object sender, DataGridViewCellMouseEventArgs e)
@@ -3681,12 +3708,22 @@ namespace FbMonitorNative
             Panel issuePanel = new Panel { Dock = DockStyle.Fill };
             issuePanel.Controls.Add(dgIssues);
             issuePanel.Controls.Add(issueDetail);
-            // Probleme-Export in einer Zeile ueber der Tabelle
+            // Suche + Export in einer Zeile ueber der Tabelle
             FlowLayoutPanel itools = new FlowLayoutPanel
             {
                 Dock = DockStyle.Top, Height = 30, WrapContents = false, BackColor = Theme.Card,
                 Padding = new Padding(2, 3, 2, 2), Margin = Padding.Empty
             };
+            Label ilabel = new Label { Text = Lang.T("Suche:", "Search:"), Width = 52, Height = 23,
+                ForeColor = Theme.Muted, Font = new Font("Segoe UI", 9), TextAlign = ContentAlignment.MiddleLeft,
+                Margin = new Padding(2, 3, 2, 1) };
+            SetText(ilabel, "Suche:", "Search:");
+            issueSearch = new TextBox { Width = 160, BackColor = Theme.Input, ForeColor = Theme.TextColor,
+                Font = new Font("Segoe UI", 9), BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(2, 1, 2, 1) };
+            issueSearch.TextChanged += delegate { FillIssuesGrid(); };
+            SetTip(filterTip, issueSearch, "Meldungen, Art oder Uhrzeit suchen", "Search messages, type or time");
+            itools.Controls.Add(ilabel);
+            itools.Controls.Add(issueSearch);
             Button ibtnExport = new Button
             {
                 FlatStyle = FlatStyle.Flat, Height = 24, Width = 150,
@@ -3741,10 +3778,14 @@ namespace FbMonitorNative
                 string[] tag = (string[])dgPayload.CurrentRow.Tag;
                 selectedPayloadKey = tag[0];
                 StringBuilder d = new StringBuilder();
+                d.Append(CellText(dgPayload.CurrentRow, 0)).Append("  ")
+                 .Append(CellText(dgPayload.CurrentRow, 1)).Append(" → ")
+                 .Append(CellText(dgPayload.CurrentRow, 2)).AppendLine();
                 if (tag.Length > 2 && tag[2].Length > 0) d.Append(Lang.T("Art", "Type")).Append(": ").AppendLine(tag[2]);
                 if (tag.Length > 3 && tag[3].Length > 0) d.Append(Lang.T("Details", "Details")).Append(": ").AppendLine(tag[3]);
                 if (tag.Length > 4 && tag[4].Length > 0) d.Append(Lang.T("Warnung", "Warning")).Append(": ").AppendLine(tag[4]);
                 if (tag.Length > 5 && tag[5] != "0") d.Append(Lang.T("Redaktionen", "Redactions")).Append(": ").AppendLine(tag[5]);
+                if (tag.Length > 6 && tag[6].Length > 0) d.AppendLine(tag[6]);
                 if (d.Length > 0) d.AppendLine();
                 payloadDetail.Text = d.ToString() + tag[1];
             };
@@ -3809,12 +3850,12 @@ namespace FbMonitorNative
             f.BackColor = Theme.Bg;
             f.ForeColor = Theme.TextColor;
             f.Font = new Font("Segoe UI", 9);
-            f.MinimumSize = new Size(760, 480);
+            f.MinimumSize = new Size(600, 400);
             Rectangle b = savedAnalyseBounds;
             if (b.Width > 300 && b.Height > 200 && Screen.AllScreens.Any(sc => sc.Bounds.IntersectsWith(b)))
             {
                 f.StartPosition = FormStartPosition.Manual;
-                f.Bounds = new Rectangle(b.X, b.Y, Math.Max(b.Width, 900), Math.Max(b.Height, 560));
+                f.Bounds = new Rectangle(b.X, b.Y, Math.Max(b.Width, 600), Math.Max(b.Height, 400));
             }
             else
             {
@@ -3852,6 +3893,11 @@ namespace FbMonitorNative
             {
                 Theme.ApplyWindow(f);
                 Theme.ApplyScroll(dgIssues, issueDetail, dgPayload, payloadDetail);
+            };
+            f.ResizeEnd += delegate
+            {
+                savedAnalyseBounds = f.WindowState == FormWindowState.Normal ? f.Bounds : f.RestoreBounds;
+                SaveSettings();
             };
             f.FormClosing += delegate(object s, FormClosingEventArgs ev)
             {
@@ -4076,6 +4122,8 @@ namespace FbMonitorNative
                     if (red.Length > 0) meta.Append(" · ").Append(Lang.T("Redaktionen", "Redactions")).Append(": ").Append(red);
                     h.Append("<div class=\"meta\">").Append(WebUtility.HtmlEncode(meta.ToString())).Append("</div>");
                     if (det.Length > 0) h.Append("<div class=\"det\">").Append(WebUtility.HtmlEncode(det)).Append("</div>");
+                    if (tag != null && tag.Length > 6 && tag[6].Length > 0)
+                        h.Append("<div class=\"det\">").Append(WebUtility.HtmlEncode(tag[6]).Replace("\n", "<br>")).Append("</div>");
                     string content = tag != null && tag.Length > 1 ? tag[1] : "";
                     if (content.Length > 0) h.Append("<pre>").Append(WebUtility.HtmlEncode(content)).Append("</pre>");
                     h.AppendLine("</div>");
@@ -4581,6 +4629,21 @@ namespace FbMonitorNative
                     catch { }
                     try { BeginInvoke(new Action<string>(delegate(string v) { txtBox.Text = v; }), found); }
                     catch { }
+                    // Box-IP lokal aus der Adresse/Hostname auflösen (kein Login nötig)
+                    try
+                    {
+                        string host = new Uri(found).Host;
+                        IPAddress ipa = Dns.GetHostAddresses(host).FirstOrDefault(a =>
+                            a.AddressFamily == AddressFamily.InterNetwork && Tools.IsPrivate(a.ToString()));
+                        if (ipa != null)
+                            BeginInvoke(new Action<string>(delegate(string v)
+                            {
+                                boxIpText = v;
+                                UpdateBoxCompact();
+                                Log("FB-IP: " + v);
+                            }), ipa.ToString());
+                    }
+                    catch { }
                     LoadBoxInfo(found);
                     LoadBoxUptime(found, null);
                 }
@@ -4591,11 +4654,13 @@ namespace FbMonitorNative
 
         // ---------------- Box-Info (jason_boxinfo.xml) ----------------
         private string boxInfoText = "FB ...\nFRITZOS ...";
+        private string boxIpText = "";
         private string boxUptimeValue = "";
         private void UpdateBoxCompact()
         {
             if (lblBoxCompact == null) return;
-            lblBoxCompact.Text = boxInfoText;
+            lblBoxCompact.Text = boxInfoText + (string.IsNullOrEmpty(boxIpText) ? "" :
+                "\n" + Lang.T("FB-IP ", "Box IP ") + boxIpText);
         }
 
         private void LoadBoxInfo(string box)
@@ -5540,14 +5605,14 @@ Unter dem Verbindungs-Fenster stehen der Protokoll-Balken, die Prozent-Verteilun
 • Klick auf einen Spaltenkopf sortiert; ein Pfeil zeigt die Richtung, nochmal klicken kehrt sie um. Sortierung und Scrollposition bleiben beim Aktualisieren erhalten.
 • HTML-Export speichert die Verbindungen und die Prozent-Verteilung als HTML-Datei im Rechner-Unterordner (nur lokal).
 • Namen und Hersteller kommen automatisch aus der Box, aus DHCP-Hostnamen, aus DNS-Antworten (IP → Domain) oder aus der lokal gespeicherten Zuordnung — eine manuelle Eingabe ist nicht nötig.
-• Schalter Payload (standardmäßig aus): zeigt im Analysen-Fenster das Register Payload mit Klartext von DNS, HTTP, MQTT und NTP. Zu jedem Eintrag stehen Art, Details (z. B. Query-Typ und Antwort-IPs bei DNS, Methode/Status/Server bei HTTP, MQTT-Topic, NTP-Version), Warnungen (NXDOMAIN, DNS-Tunnel-Verdacht, Basic-Auth oder Zugangsdaten im Klartext, WebSocket) und die Anzahl entfernter sensibler Felder. Das Suchfeld filtert nach Gerät, Ziel, Art oder Stichwort; der Payload-Export speichert alles redigiert als HTML-Datei im Rechner-Unterordner. Cookies, Tokens und Passwörter werden automatisch entfernt; es wird nichts geloggt. TLS-Inhalte bleiben verschlüsselt und werden nicht angezeigt.
+• Schalter Payload (standardmäßig aus): zeigt im Analysen-Fenster das Register Payload mit Klartext von DNS, HTTP, MQTT und NTP. Zu jedem Eintrag stehen Art, Details (z. B. Query-Typ und Antwort-IPs bei DNS, Methode/Status/Server bei HTTP, MQTT-Topic, NTP-Version), Warnungen (NXDOMAIN, DNS-Tunnel-Verdacht, Basic-Auth oder Zugangsdaten im Klartext, WebSocket) und die Anzahl entfernter sensibler Felder; die Detailansicht zeigt zusätzlich Host, User-Agent, Status, Content-Type, MQTT-Topic bzw. DNS-Frage und Antworten. Das Suchfeld filtert nach Gerät, Ziel, Art oder Stichwort; der Payload-Export speichert alles redigiert als HTML-Datei im Rechner-Unterordner. Cookies, Tokens und Passwörter werden automatisch entfernt; es wird nichts geloggt. TLS-Inhalte bleiben verschlüsselt und werden nicht angezeigt.
 
 UNTEN LINKS
 Pro Gerät = jedes Gerät mit Hersteller und Paketanzahl. Spaltenbreiten können mit der Maus angepasst werden; der System-Hinweis steht im Geräteprofil. «Zufalls-MAC» kennzeichnet Geräte im Privatsphäre-Modus. Doppelklick öffnet das Geräteprofil. Log = Ereignisse und Fehler.
 GERÄTEPROFIL (Doppelklick auf ein Gerät in Verbindungen oder Pro Gerät)
 Zeigt live: Name, IP, MAC, Hersteller, vermutetes System, Status (aktiv/Leerlauf/inaktiv), erster und letzter Kontakt, Pakete, Volumen, aktuelle Rate, Inhalte-Kategorien, erkannte Dienste (mDNS/SSDP) und genutzte DNS-Server. Zusätzlich: HTTP-User-Agent und Statuscodes, HTTP-Server-Header von Geräten im Netz, TCP-Kennzahlen (SYN/SYN-ACK/RST/SYN erneut/ohne Antwort), TLS-JA3-Fingerprint mit TLS-Version/ALPN/GREASE, DHCP-Lease mit Router/DNS/Domäne/Client-ID sowie Broadcast-/Multicast-Last (auch mDNS/SSDP-Pakete). Darunter stehen alle Ziele (nicht nur die größten) mit aufgelöstem Namen bzw. Domain, Ziel-IP, Kategorie, Protokoll, Upload, Download, Paketanzahl, Land (Flagge) und letztem Kontakt — sortierbar und per Spaltenzug breitenverstellbar. über der Zieltabelle zeigt ein kleines Chart den Aktivitätsverlauf des Geräts (2-Sekunden-Fenster); darunter stehen die Verbindungsziele mit Anzahl und Protokollfarben wie im Hauptfenster. Rechtsklick auf ein Ziel öffnet ein Menü: die IP im Standardbrowser suchen (Standard: DuckDuckGo, Suchdienst in der INI unter [Search] einstellbar), `http://IP` öffnen oder die IP kopieren. Fensterposition und -größe werden gespeichert; das Profil folgt dem hellen/dunklen Design.
 ANALYSEN-FENSTER (schmaler Button „Analysen“ unter den Buttons Start/FB/Info; auch per Klick auf eine Windows-Benachrichtigung): eigene große Ansicht mit den Bereichen Probleme und Payload (umschaltbar per Button) — alles ausführlich auf einem Blick. Position und Größe werden gespeichert, das Fenster folgt dem hellen/dunklen Design.
-Probleme = gesammelte Fehler und Warnungen (neueste zuerst), farblich nach Schwere. Rechtsklick auf eine Meldung zeigt Details (Gerät, Fakten, passende Verbindungen, Log-Auszug), filtert das Gerät, öffnet sein Profil, springt ins Log oder kopiert die Meldung. Der Probleme-Export speichert alle Meldungen als HTML-Datei im Rechner-Unterordner. Auch auffällige Pakete werden gemeldet: ICMP nicht erreichbar/Redirect/Zeitüberschreitung sowie DNS-Fehler (z. B. NXDOMAIN). DoH-/DoT-Hinweise zeigen, wenn ein Gerät verschlüsseltes DNS an einen externen Anbieter richtet — je Gerät und Ziel nur einmal. Ein MAC-Wechsel bei derselben IP (etwa durch Zufalls-MAC) wird ebenfalls als Hinweis gemeldet. Weitere Hinweise: Portscan (viele Ports in 10 Sekunden), SYN ohne SYN-ACK, RST ohne Verbindung, HTTP-5xx-Fehler und ein zweiter DHCP-Server im Netz. Ist oben 'Melden' aktiviert, erscheint jedes neue Problem zusätzlich als Windows-Benachrichtigung neben der Uhr — auch bei minimiertem Fenster; ein Klick auf die Meldung öffnet das Analysen-Fenster mit der Register Probleme.
+Probleme = gesammelte Fehler und Warnungen (neueste zuerst), farblich nach Schwere. Rechtsklick auf eine Meldung zeigt Details (Gerät, Fakten, passende Verbindungen, Log-Auszug), filtert das Gerät, öffnet sein Profil, springt ins Log oder kopiert die Meldung. Der Probleme-Export speichert alle Meldungen als HTML-Datei im Rechner-Unterordner; Einträge werden nicht automatisch gelöscht, das Suchfeld filtert nach Text, Art oder Uhrzeit. Auch auffällige Pakete werden gemeldet: ICMP nicht erreichbar/Redirect/Zeitüberschreitung sowie DNS-Fehler (z. B. NXDOMAIN). DoH-/DoT-Hinweise zeigen, wenn ein Gerät verschlüsseltes DNS an einen externen Anbieter richtet — je Gerät und Ziel nur einmal. Ein MAC-Wechsel bei derselben IP (etwa durch Zufalls-MAC) wird ebenfalls als Hinweis gemeldet. Weitere Hinweise: Portscan (viele Ports in 10 Sekunden), SYN ohne SYN-ACK, RST ohne Verbindung, HTTP-5xx-Fehler und ein zweiter DHCP-Server im Netz. Ist oben 'Melden' aktiviert, erscheint jedes neue Problem zusätzlich als Windows-Benachrichtigung neben der Uhr — auch bei minimiertem Fenster; ein Klick auf die Meldung öffnet das Analysen-Fenster mit der Register Probleme.
 
 TRAFFIC ÜBER ZEIT
 Der Chart links oben zeigt den Datenverkehr der letzten zwei Minuten (2-Sekunden-Intervalle) als Fläche; unten stehen Start- und Endzeit, oben rechts die Spitze im Zeitfenster.",
@@ -5656,14 +5721,14 @@ Below the connections are the protocol bar, the percentage distribution and the 
 • Click a column header to sort; click again to reverse. Sorting and scroll position survive updates.
 • HTML export saves the connections and the percentage distribution as an HTML file in the computer subfolder (local only).
 • Names and vendors come from the box, DHCP host names, DNS answers (IP to domain) or local storage - no manual entry needed.
-• Payload switch (off by default): shows the Payload tab in the analysis window with plain text from DNS, HTTP, MQTT and NTP. Each entry has a type, details (e.g. query type and answer IPs for DNS, method/status/server for HTTP, MQTT topic, NTP version), warnings (NXDOMAIN, DNS tunnelling suspicion, basic auth or credentials in clear text, WebSocket) and the number of removed sensitive fields. The search box filters by device, target, type or keyword; the payload export saves everything redacted as an HTML file in the computer subfolder. Cookies, tokens and passwords are removed; nothing is logged. TLS content stays encrypted and is not shown.
+• Payload switch (off by default): shows the Payload tab in the analysis window with plain text from DNS, HTTP, MQTT and NTP. Each entry has a type, details (e.g. query type and answer IPs for DNS, method/status/server for HTTP, MQTT topic, NTP version), warnings (NXDOMAIN, DNS tunnelling suspicion, basic auth or credentials in clear text, WebSocket) and the number of removed sensitive fields; the detail view adds host, user agent, status, content type, MQTT topic or DNS query/answers. The search box filters by device, target, type or keyword; the payload export saves everything redacted as an HTML file in the computer subfolder. Cookies, tokens and passwords are removed; nothing is logged. TLS content stays encrypted and is not shown.
 
 BOTTOM LEFT
 Per device = each device with vendor and packet count. Column widths are adjustable; the system hint is in the device profile. «Random MAC» marks privacy mode. Double-click opens the device profile. Log = events and errors.
 DEVICE PROFILE (double-click a device in Connections or Per device)
 Shows live: name, IP, MAC, vendor, suspected system, status, first and last contact, packets, volume, current rate, content categories, detected services and DNS servers. Also HTTP user agent/status codes, HTTP server headers of devices in the network, TCP counters (SYN/SYN-ACK/RST/retries/no reply), TLS JA3 fingerprint with version/ALPN/GREASE, DHCP lease with router/DNS/domain/client ID and broadcast/multicast load. Below are ALL destinations with resolved name/domain, IP, category, protocol, upload, download, packets, country (flag) and last contact - sortable and resizable. A small chart above the destination table shows the device activity over time (2-second intervals); below it the number of destinations and protocol colours as in the main window. Right-click a destination: search the IP in the default browser (DuckDuckGo by default, configurable under [Search] in the INI), open http://IP or copy the IP. Window position and size are saved; the profile follows the light/dark theme.
 ANALYSIS WINDOW (narrow 'Analysis' button below the Start/FB/Info buttons; also via clicking a Windows notification): a large separate view with the Issues and Payload sections (switch with buttons) - everything in detail at a glance. Position and size are saved, the window follows the light/dark theme.
-Issues = collected errors and warnings (newest first), coloured by severity. Right-click an issue shows details (device, facts, related connections, log excerpt), filters the device, opens its profile, jumps to the log or copies the message. The issues export saves all messages as an HTML file in the computer subfolder. Unusual packets are reported too: ICMP unreachable/redirect/time exceeded and DNS errors (e.g. NXDOMAIN). DoH/DoT hints show encrypted DNS at an external provider - once per device and target. MAC changes on the same IP, port scans (many ports in 10 seconds), SYN without SYN-ACK, RST without connection, HTTP 5xx errors and a second DHCP server are reported as well. With 'Notify' enabled in the header, every new issue also appears as a Windows notification near the clock - even when minimized; clicking the message opens the analysis window on the Issues tab.
+Issues = collected errors and warnings (newest first), coloured by severity. Right-click an issue shows details (device, facts, related connections, log excerpt), filters the device, opens its profile, jumps to the log or copies the message. The issues export saves all messages as an HTML file in the computer subfolder; entries are never deleted automatically, the search box filters by text, type or time. Unusual packets are reported too: ICMP unreachable/redirect/time exceeded and DNS errors (e.g. NXDOMAIN). DoH/DoT hints show encrypted DNS at an external provider - once per device and target. MAC changes on the same IP, port scans (many ports in 10 seconds), SYN without SYN-ACK, RST without connection, HTTP 5xx errors and a second DHCP server are reported as well. With 'Notify' enabled in the header, every new issue also appears as a Windows notification near the clock - even when minimized; clicking the message opens the analysis window on the Issues tab.
 
 TRAFFIC OVER TIME
 The chart at the top left shows traffic of the last two minutes (2-second intervals) as an area; start and end times are at the bottom, the peak at the top right.",
@@ -5922,16 +5987,21 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
 
             timeChart.Data = state.SlotSnapshot();
             timeChart.Invalidate();
-            KeyValuePair<string, int>[] pd = state.ProtoSnapshot();
-            protoChart.Data = pd;
+            // Prozentwerte ueber ALLE Verbindungen (nicht nur die 100 sichtbaren Zeilen)
+            Dictionary<string, long> byProto = new Dictionary<string, long>();
+            foreach (Flow f in all)
+            {
+                string pn = Tools.ProtoName(f.Proto, f.Sport, f.Dport);
+                long n; byProto.TryGetValue(pn, out n); byProto[pn] = n + f.Packets;
+            }
+            protoChart.Data = byProto.Select(k => new KeyValuePair<string, int>(k.Key, (int)Math.Min(int.MaxValue, k.Value)))
+                .OrderByDescending(k => k.Value).ToArray();
             protoChart.Invalidate();
-            int ptot = 0;
-            if (pd != null) foreach (KeyValuePair<string, int> kv in pd) ptot += kv.Value;
+            long ptot = 0;
+            foreach (KeyValuePair<string, long> kv in byProto) ptot += kv.Value;
             for (int i = 0; i < PctNames.Length && pctLabels != null; i++)
             {
-                int n = 0;
-                if (pd != null) foreach (KeyValuePair<string, int> kv in pd)
-                    if (kv.Key == PctNames[i]) { n = kv.Value; break; }
+                long n; byProto.TryGetValue(PctNames[i], out n);
                 pctLabels[i].Text = PctNames[i] + "  " + (ptot > 0 ? Math.Round(n * 100.0 / ptot) : 0) + "%";
             }
 
@@ -6028,7 +6098,8 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                                 LabelOf(f.Src),
                                 LabelOf(f.Dst) + ":" + f.Dport,
                                 art, det, warn, red, preview)];
-                        row.Tag = new string[] { key, payload, art, det, warn, red };
+                        string extra = pf != null && pf.Extra.Count > 0 ? string.Join("\n", pf.Extra.ToArray()) : "";
+                        row.Tag = new string[] { key, payload, art, det, warn, red, extra };
                         if (selected == null && key == selectedPayloadKey) selected = row;
                     }
                 }
@@ -6251,7 +6322,7 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
         private void AddIssue(string art, string text)
         {
             issues.Add(new string[] { DateTime.Now.ToString("HH:mm:ss", De), art, text });
-            while (issues.Count > 150) issues.RemoveAt(0);
+            // Keine automatische Löschung: alle Meldungen dieser Sitzung bleiben erhalten
             try { BeginInvoke(new Action(delegate { FillIssuesGrid(); ShowIssueBalloon(art, text); })); } catch { }
         }
 
@@ -6424,16 +6495,26 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             if (dgIssues == null) return;
             dgIssues.SuspendLayout();
             dgIssues.Rows.Clear();
-            if (issues.Count == 0)
-                dgIssues.Rows.Add("-", Lang.T("OK", "OK"), Lang.T("Keine Probleme erkannt", "No issues detected"));
+            string term = issueSearch != null ? issueSearch.Text.Trim() : "";
+            int shown = 0;
             for (int i = issues.Count - 1; i >= 0; i--)
             {
                 string[] it = issues[i];
+                if (term.Length > 0)
+                {
+                    string hay = it[0] + " " + Lang.Art(it[1]) + " " + it[1] + " " + it[2];
+                    if (hay.IndexOf(term, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                }
                 int row = dgIssues.Rows.Add(it[0], Lang.Art(it[1]), it[2]);
                 dgIssues.Rows[row].Tag = it;
                 dgIssues.Rows[row].Cells[1].Style.ForeColor = it[1] == "Fehler"
                     ? Color.FromArgb(229, 72, 77) : Color.FromArgb(210, 153, 34);
+                shown++;
             }
+            if (shown == 0)
+                dgIssues.Rows.Add("-", Lang.T(term.Length > 0 ? "Kein Treffer" : "OK", term.Length > 0 ? "No match" : "OK"),
+                    Lang.T(term.Length > 0 ? "Keine passende Meldung" : "Keine Probleme erkannt",
+                           term.Length > 0 ? "No matching message" : "No issues detected"));
             dgIssues.ResumeLayout();
         }
 

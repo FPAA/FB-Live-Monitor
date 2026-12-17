@@ -15,7 +15,7 @@ Native Windows-App zur **Live-Überwachung des FRITZBox-Netzwerkverkehrs**: Welc
 
 - **Verbindungen live:** Tabelle aller Verbindungen (Client → Ziel), sortierbar, mit Land-Flaggen, Kategorien (Streaming, KI, Social, …) und stabiler Auswahl beim Aktualisieren
 - **Geräteprofil:** Doppelklick auf ein Gerät zeigt Fakten (OS-Hinweise, DHCP, TLS, MAC), Protokollfarben und Anzahl der Verbindungsziele sowie ein Timeline-Chart und alle Ziele — Rechtsklick sucht per DuckDuckGo oder öffnet `http://IP`
-- **Probleme automatisch erkannt:** ICMP-/DNS-Fehler, MAC-Wechsel (Zufalls-MAC), Portscan, SYN ohne SYN-ACK, RST, HTTP-5xx, zweiter DHCP-Server (Rogue-DHCP), DoH/DoT-Hinweise — optional als Windows-Benachrichtigung
+- **Probleme automatisch erkannt:** ICMP-/DNS-Fehler, MAC-Wechsel (Zufalls-MAC), Portscan, SYN ohne SYN-ACK, RST, HTTP-5xx, zweiter DHCP-Server (Rogue-DHCP), DoH/DoT-Hinweise — optional als Windows-Benachrichtigung; Einträge bleiben erhalten und sind durchsuchbar
 - **Namen & Hersteller:** DNS/mDNS/SSDP-Namen, OUI-Herstellererkennung über austauschbare `FB-Live-Monitor.ini`
 - **Suche & Filter & Export:** Volltextsuche über alle Verbindungen, Filter pro Gerät, HTML-Export (designabhängig hell/dunkel) — Suche, Export und Filter liegen zusammen in einer Werkzeugzeile
 - **Analysen-Fenster:** Probleme und Payload ausführlich im eigenen Fenster (schmaler „Analysen"-Button unter Start/FB/Info), inklusive Payload-Export und Probleme-Export; Position und Größe werden gespeichert
@@ -82,7 +82,7 @@ Your FB can capture all data packets in Wireshark format for diagnostic purposes
 
 - Live connection table (client → destination) with country flags, categories, stable sorting/selection
 - Per-device profile: facts, protocol colours and number of destinations, timeline chart, all destinations, right-click search (`http://IP`, DuckDuckGo)
-- Automatic issue detection: ICMP/DNS errors, MAC changes, port scans, SYN without SYN-ACK, RST, HTTP 5xx, rogue DHCP, DoH/DoT hints — optional Windows notifications
+- Automatic issue detection: ICMP/DNS errors, MAC changes, port scans, SYN without SYN-ACK, RST, HTTP 5xx, rogue DHCP, DoH/DoT hints — optional Windows notifications; entries are kept and searchable
 - Search, per-device filter and HTML export in one toolbar row; dark/light theme, German/English UI
 - Analysis window: issues and payload in detail in a separate window (narrow button below Start/FB/Info), including payload and issues export; position and size are saved
 - Optional payload analysis: plain text from DNS, HTTP, MQTT and NTP with details (query type and answer IPs, method/status/content-type/server, MQTT topic, NTP version), warnings (NXDOMAIN, DNS tunnelling suspicion, basic auth or credentials in clear text, WebSocket) and redaction counters; payload search and its own HTML export. Off by default, sensitive fields removed automatically, never logged
