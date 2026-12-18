@@ -62,7 +62,7 @@ Die INI kann nach Bedarf angepasst werden (z. B. eigene Kategorien oder ein ande
 
 ## Datenschutz
 
-Passive Beobachtung des eigenen Heimnetzes. Es gibt keinen Proxy, keinen Webserver, keine Cloud. Laufzeitdateien (Log, Namen, Cache) liegen ausschließlich lokal im Ordner mit dem Rechnernamen. Nur wenn **GeoIP** aktiviert ist, werden öffentliche Ziel-IPs verschlüsselt an RIPEstat (RIPE NCC, Niederlande) gesendet. Die eigene IP im Titel kommt ausschließlich lokal aus der Box (TR-064); bei CGNAT bleibt sie leer.
+Passive Beobachtung des eigenen Heimnetzes. Es gibt keinen Proxy, keinen Webserver, keine Cloud. Laufzeitdateien (Log, Namen, Cache) liegen ausschließlich lokal im Ordner mit dem Rechnernamen. Nur wenn **GeoIP** aktiviert ist, werden öffentliche Ziel-IPs verschlüsselt an RIPEstat (RIPE NCC, Niederlande) gesendet. Die eigene IP im Titel kommt ausschließlich lokal aus der Box (TR-064); bei CGNAT wird sie als `WAN <private IP>` gekennzeichnet. Ebenfalls aus der Box: der Zeitpunkt der Internetverbindung (`Online seit`) und die Zahl aktiver Geräte (`Box: N`).
 
 ## Rechtlicher Hinweis
 

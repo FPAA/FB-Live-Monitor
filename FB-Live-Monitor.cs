@@ -3741,11 +3741,13 @@ namespace FbMonitorNative
                                           "Save all detected issues as an HTML file in the computer folder.");
             ibtnExport.Click += delegate { ExportProblemeHtml(); };
             itools.Controls.Add(ibtnExport);
-            issuesExportPath = new Label { Text = "", Width = 160, Height = 23, ForeColor = Theme.Muted,
-                Font = new Font("Segoe UI", 8), TextAlign = ContentAlignment.MiddleLeft, Margin = new Padding(4, 4, 2, 1), Tag = "muted" };
-            itools.Controls.Add(issuesExportPath);
             issuePanel.Controls.Add(itools);
             issuePanel.Controls.SetChildIndex(itools, 1);
+            issuesExportPath = new Label { Text = "", Dock = DockStyle.Top, Height = 20, ForeColor = Theme.Muted,
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold), TextAlign = ContentAlignment.MiddleLeft,
+                Padding = new Padding(6, 0, 0, 0), Tag = "muted" };
+            issuePanel.Controls.Add(issuesExportPath);
+            issuePanel.Controls.SetChildIndex(issuesExportPath, 1);
             tpIssues.Controls.Add(issuePanel);
             SetTip(filterTip, tpIssues, "Erkannte Fehler und Warnungen - neueste zuerst. Rechtsklick: Details, Gerät filtern, Profil, Log, Kopieren.", "Detected errors and warnings - newest first. Right-click: details, device filter, profile, log, copy.");
             // FB-Ereignisse: eigene Seite im Analysen-Fenster
@@ -3797,11 +3799,13 @@ namespace FbMonitorNative
             btools.Controls.Add(blabel);
             btools.Controls.Add(boxEventSearch);
             btools.Controls.Add(bexport);
-            eventsExportPath = new Label { Text = "", Width = 160, Height = 23, ForeColor = Theme.Muted,
-                Font = new Font("Segoe UI", 8), TextAlign = ContentAlignment.MiddleLeft, Margin = new Padding(4, 4, 2, 1), Tag = "muted" };
-            btools.Controls.Add(eventsExportPath);
             boxPanel.Controls.Add(btools);
             boxPanel.Controls.SetChildIndex(btools, 1);
+            eventsExportPath = new Label { Text = "", Dock = DockStyle.Top, Height = 20, ForeColor = Theme.Muted,
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold), TextAlign = ContentAlignment.MiddleLeft,
+                Padding = new Padding(6, 0, 0, 0), Tag = "muted" };
+            boxPanel.Controls.Add(eventsExportPath);
+            boxPanel.Controls.SetChildIndex(eventsExportPath, 1);
             boxEventsTab.Controls.Add(boxPanel);
             SetTip(filterTip, boxEventsTab, "Ereignisse der FRITZBox (aus dem Box-Log) - mit Suche und HTML-Export.",
                                           "FRITZBox events (from the box log) - with search and HTML export.");
@@ -3883,11 +3887,13 @@ namespace FbMonitorNative
             ptools.Controls.Add(psearchLabel);
             ptools.Controls.Add(payloadSearch);
             ptools.Controls.Add(pbtnExport);
-            payloadExportPath = new Label { Text = "", Width = 160, Height = 23, ForeColor = Theme.Muted,
-                Font = new Font("Segoe UI", 8), TextAlign = ContentAlignment.MiddleLeft, Margin = new Padding(4, 4, 2, 1), Tag = "muted" };
-            ptools.Controls.Add(payloadExportPath);
             payloadPanel.Controls.Add(ptools);
             payloadPanel.Controls.SetChildIndex(ptools, 1);
+            payloadExportPath = new Label { Text = "", Dock = DockStyle.Top, Height = 20, ForeColor = Theme.Muted,
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold), TextAlign = ContentAlignment.MiddleLeft,
+                Padding = new Padding(6, 0, 0, 0), Tag = "muted" };
+            payloadPanel.Controls.Add(payloadExportPath);
+            payloadPanel.Controls.SetChildIndex(payloadExportPath, 1);
             tpPayload.Controls.Add(payloadPanel);
             SetTip(filterTip, tpPayload, "Klartext-Inhalte erscheinen nur, wenn oben 'Payload' aktiviert ist. Sensible Felder werden entfernt.",
                                          "Plain-text content only appears when 'Payload' is enabled above. Sensitive fields are removed.");
@@ -4844,6 +4850,7 @@ namespace FbMonitorNative
         private string boxInfoText = "FB ...\nFRITZOS ...";
         private string boxIpText = "";
         private DateTime boxOnlineSince = DateTime.MinValue;   // aus TR-064 NewUptime
+        private int boxActiveCount;    // aktive Geraete laut Box (Hosts1)
         private string boxUptimeValue = "";
         private void UpdateBoxCompact()
         {
@@ -5041,8 +5048,8 @@ namespace FbMonitorNative
                 try
                 {
                     string sid = Login(box, user, pw);
-                    string boxIp; long wanUptime;
-                    ReadBoxWanInfo(box, user, pw, out boxIp, out wanUptime);   // lokal von der Box, kein externer Dienst
+                    string boxIp; long wanUptime; int boxActive;
+                    ReadBoxWanInfo(box, sid, user, pw, out boxIp, out wanUptime, out boxActive);
                     LoadDeviceNames(box, sid);
                     LoadBoxUptime(box, sid);
                     string[] ifaces = DetectInterfaces(box, sid);
@@ -5062,11 +5069,11 @@ namespace FbMonitorNative
         {
             currentSid = sid;
             Log("Angemeldet - Sitzung aktiv");   // SID wird nie geloggt
-            if (IsPublicIPv4(boxIp))
+            if (!string.IsNullOrEmpty(boxIp))
             {
                 publicIp = boxIp;
                 UpdateTitle();
-                Log("Öffentliche IP (Box): " + boxIp);
+                Log("WAN-IP (Box): " + boxIp);
             }
             if (ifaces != null && ifaces.Length > 0 && !string.IsNullOrEmpty(boxModel))
             {
@@ -6029,58 +6036,84 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
         private long lastUiTicks = 0, lastTotalBytes = 0;
         private void UpdateTitle()
         {
+            string ipPart = string.IsNullOrEmpty(publicIp) ? "" :
+                (IsPublicIPv4(publicIp) ? " | IP " + publicIp : " | WAN " + publicIp);
             Text = "FBLM" +
                    " | " + Lang.T("Geräte", "Devices") + ": " + state.HostCount() +
-                   (string.IsNullOrEmpty(publicIp) ? "" : " | IP " + publicIp) +
+                   (boxActiveCount > 0 ? " (" + Lang.T("Box", "Box") + ": " + boxActiveCount + ")" : "") +
+                   ipPart +
                    " | " + Lang.T("Gesamtlaufzeit", "Total uptime") + ": " +
                    (string.IsNullOrEmpty(boxUptimeValue) ? "–" : boxUptimeValue) +
                     (boxOnlineSince == DateTime.MinValue ? "" :
                      " | " + Lang.T("Online seit", "Online since") + " " +
-                     (boxOnlineSince.Date == DateTime.Now.Date
-                         ? boxOnlineSince.ToString("HH:mm", De)
-                         : boxOnlineSince.ToString("dd.MM. HH:mm", De)));
+                     boxOnlineSince.ToString("dd.MM.yyyy HH:mm", De));
         }
 
-        // WAN-IP lokal von der FRITZBox lesen (TR-064, Port 49000 - wie schon der MAC-Abruf)
-        private void ReadBoxWanInfo(string box, string user, string password, out string ip, out long uptime)
+        // WAN-Info und aktive Geraete lokal von der FRITZBox (TR-064, Port 49000)
+        private void ReadBoxWanInfo(string box, string sid, string user, string password,
+                                    out string ip, out long uptime, out int active)
         {
-            string auth = "Basic " + Convert.ToBase64String(
+            string sidAuth = "AVM-SID " + sid;
+            string basic = "Basic " + Convert.ToBase64String(
                 Encoding.GetEncoding("ISO-8859-1").GetBytes(user + ":" + password));
-            ip = SoapValue(box, auth, "GetExternalIPAddress", "NewExternalIPAddress");
-            string up = SoapValue(box, auth, "GetStatusInfo", "NewUptime");
+            ip = SoapValue(box, sidAuth, basic, "GetExternalIPAddress", "NewExternalIPAddress", null, "WANIPConnection:1", "wanipconn1");
+            string up = SoapValue(box, sidAuth, basic, "GetStatusInfo", "NewUptime", null, "WANIPConnection:1", "wanipconn1");
             uptime = 0;
             if (long.TryParse(up, out uptime) && uptime > 0)
                 boxOnlineSince = DateTime.Now.AddSeconds(-uptime);
+
+            // Hosts1: NewHostNumberOfEntries + NewActive pro Geraet
+            string n = SoapValue(box, sidAuth, basic, "GetHostNumberOfEntries", "NewHostNumberOfEntries", null, "Hosts:1", "hosts");
+            int count;
+            active = 0;
+            if (int.TryParse(n, out count))
+                for (int i = 0; i < count && i < 200; i++)
+                {
+                    string a = SoapValue(box, sidAuth, basic, "GetGenericHostEntry", "NewActive",
+                        "<NewIndex>" + i + "</NewIndex>", "Hosts:1", "hosts");
+                    if (a == "1") active++;
+                }
+            if (active > 0) boxActiveCount = active;
         }
 
-        private string SoapValue(string box, string auth, string action, string tag)
+        // Erst mit der SID der laufenden Sitzung versuchen, dann mit Basic-Auth
+        private string SoapValue(string box, string sidAuth, string basic, string action, string tag,
+                                 string argument, string service, string control)
         {
-            try
-            {
-                Uri u = new Uri(box);
-                string url = u.Scheme + "://" + u.Host + ":49000/upnp/control/wanipconn1";
-                string soap = "<?xml version=\"1.0\" encoding=\"utf-8\"?>" +
-                    "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" " +
-                    "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">" +
-                    "<s:Body><u:" + action + " xmlns:u=\"urn:schemas-upnp-org:service:WANIPConnection:1\"/>" +
-                    "</s:Body></s:Envelope>";
-                HttpWebRequest r = (HttpWebRequest)WebRequest.Create(url);
-                r.Method = "POST";
-                r.Timeout = 5000; r.ReadWriteTimeout = 5000; r.Proxy = null;
-                r.ContentType = "text/xml; charset=\"utf-8\"";
-                r.Headers["SOAPACTION"] = "\"urn:schemas-upnp-org:service:WANIPConnection:1#" + action + "\"";
-                r.Headers["Authorization"] = auth;
-                byte[] body = Encoding.UTF8.GetBytes(soap);
-                r.ContentLength = body.Length;
-                using (Stream st = r.GetRequestStream()) st.Write(body, 0, body.Length);
-                using (HttpWebResponse resp = (HttpWebResponse)r.GetResponse())
-                using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
-                {
-                    Match m = Regex.Match(sr.ReadToEnd(), "<" + tag + ">([^<]+)</" + tag + ">");
-                    return m.Success ? m.Groups[1].Value.Trim() : null;
-                }
-            }
+            Uri u;
+            try { u = new Uri(box); }
             catch { return null; }
+            string url = u.Scheme + "://" + u.Host + ":49000/upnp/control/" + control;
+            string soap = "<?xml version=\"1.0\" encoding=\"utf-8\"?>" +
+                "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" " +
+                "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">" +
+                "<s:Body><u:" + action + " xmlns:u=\"urn:schemas-upnp-org:service:" + service + "\">" +
+                (argument ?? "") + "</u:" + action + "></s:Body></s:Envelope>";
+            byte[] body = Encoding.UTF8.GetBytes(soap);
+            foreach (string auth in new string[] { sidAuth, basic })
+            {
+                if (string.IsNullOrEmpty(auth) || auth.EndsWith(" ")) continue;
+                try
+                {
+                    HttpWebRequest r = (HttpWebRequest)WebRequest.Create(url);
+                    r.Method = "POST";
+                    r.Timeout = 5000; r.ReadWriteTimeout = 5000; r.Proxy = null;
+                    r.ContentType = "text/xml; charset=\"utf-8\"";
+                    r.Headers["SOAPACTION"] = "\"urn:schemas-upnp-org:service:" + service + "#" + action + "\"";
+                    r.Headers["Authorization"] = auth;
+                    r.ContentLength = body.Length;
+                    using (Stream st = r.GetRequestStream()) st.Write(body, 0, body.Length);
+                    using (HttpWebResponse resp = (HttpWebResponse)r.GetResponse())
+                    using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                    {
+                        Match m = Regex.Match(sr.ReadToEnd(), "<" + tag + ">([^<]+)</" + tag + ">");
+                        if (m.Success) return m.Groups[1].Value.Trim();
+                    }
+                }
+                catch { }
+            }
+            Log("TR-064 " + action + " nicht lesbar");
+            return null;
         }
 
         // Nur echte oeffentliche IPv4 als "IP" im Titel zeigen (kein CGNAT/privat)
