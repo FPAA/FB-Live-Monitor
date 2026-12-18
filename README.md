@@ -18,7 +18,7 @@ Native Windows-App zur **Live-Überwachung des FRITZBox-Netzwerkverkehrs**: Welc
 - **Probleme automatisch erkannt:** ICMP-/DNS-Fehler, MAC-Wechsel (Zufalls-MAC), Portscan, SYN ohne SYN-ACK, RST, HTTP-5xx, zweiter DHCP-Server (Rogue-DHCP), DoH/DoT-Hinweise — optional als Windows-Benachrichtigung; Einträge bleiben erhalten und sind durchsuchbar
 - **Namen & Hersteller:** DNS/mDNS/SSDP-Namen, OUI-Herstellererkennung über austauschbare `FB-Live-Monitor.ini`
 - **Suche & Filter & Export:** Volltextsuche über alle Verbindungen, Filter pro Gerät, HTML-Export (designabhängig hell/dunkel) — Suche, Export und Filter liegen zusammen in einer Werkzeugzeile
-- **Analysen-Fenster:** Probleme, Payload und FB-Ereignisse ausführlich im eigenen Fenster (schmaler „Analysen"-Button unter Start/FB/Info), inklusive Payload-, Probleme- und Ereignis-Export; Position und Größe werden gespeichert
+- **Analysen-Fenster:** Probleme, Payload und FB-Ereignisse ausführlich im eigenen Fenster (schmaler „Analysen"-Button unter Start/FB/Info), inklusive Payload-, Probleme- und Ereignis-Export mit Pfadanzeige; öffnet maximiert, Position und Größe werden gespeichert
 - **Payload-Analyse (optional):** Klartext von DNS, HTTP, MQTT und NTP mit Details (Query-Typ und Antwort-IPs, Methode/Status/Content-Type/Server, MQTT-Topic, NTP-Version), Warnungen (NXDOMAIN, DNS-Tunnel-Verdacht, Basic-Auth oder Zugangsdaten im Klartext, WebSocket) und Redaktions-Zähler; Payload-Suche und eigener HTML-Export. Standardmäßig aus, sensible Felder werden automatisch entfernt, nie geloggt
 - **Oberfläche:** dunkel/hell, Deutsch/Englisch, Kompakt-Infos zur Box in der Kopfleiste
 - **Datenschutz zuerst:** alles passiv, keine Passwörter/SIDs in Logs, Runtime-Daten nur lokal im Rechner-Ordner, GeoIP optional (nur öffentliche Ziel-IP an RIPEstat, EU/HTTPS), Payload-Anzeige standardmäßig aus und redigiert, nie geloggt
@@ -62,7 +62,7 @@ Die INI kann nach Bedarf angepasst werden (z. B. eigene Kategorien oder ein ande
 
 ## Datenschutz
 
-Passive Beobachtung des eigenen Heimnetzes. Es gibt keinen Proxy, keinen Webserver, keine Cloud. Laufzeitdateien (Log, Namen, Cache) liegen ausschließlich lokal im Ordner mit dem Rechnernamen. Nur wenn **GeoIP** aktiviert ist, werden öffentliche Ziel-IPs verschlüsselt an RIPEstat (RIPE NCC, Niederlande) gesendet. Die eigene IP im Titel kommt lokal aus der Box (TR-064); nur bei CGNAT greift RIPEstat als Fallback ein.
+Passive Beobachtung des eigenen Heimnetzes. Es gibt keinen Proxy, keinen Webserver, keine Cloud. Laufzeitdateien (Log, Namen, Cache) liegen ausschließlich lokal im Ordner mit dem Rechnernamen. Nur wenn **GeoIP** aktiviert ist, werden öffentliche Ziel-IPs verschlüsselt an RIPEstat (RIPE NCC, Niederlande) gesendet. Die eigene IP im Titel kommt ausschließlich lokal aus der Box (TR-064); bei CGNAT bleibt sie leer.
 
 ## Rechtlicher Hinweis
 

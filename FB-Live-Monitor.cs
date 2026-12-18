@@ -16,7 +16,6 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
-using System.Net.Security;
 using System.Net.Sockets;
 using System.Reflection;
 using System.Security.Cryptography;
@@ -2404,6 +2403,7 @@ namespace FbMonitorNative
                 StartPosition = FormStartPosition.CenterParent;
                 Size = new Size(980, 820);
             }
+            WindowState = FormWindowState.Maximized;   // Standard: maximiert
             MinimumSize = new Size(600, 400);
             ResizeEnd += delegate
             {
@@ -2830,6 +2830,7 @@ namespace FbMonitorNative
         private TextBox payloadDetail;
         private TextBox payloadSearch;
         private TextBox issueSearch;
+        private Label issuesExportPath, payloadExportPath, eventsExportPath;
         private string selectedPayloadKey;
         private bool payloadSyncing;
         private Button btnClearFilter;
@@ -2969,7 +2970,6 @@ namespace FbMonitorNative
             };
             Log("Bereit. Box-Passwort eingeben und Enter drücken.");
             AutoDetectBox();
-            FetchPublicIp();   // öffentliche IP sofort beim Start (HTTPS, RIPEstat)
             UpdateTitle();
         }
 
@@ -3741,6 +3741,9 @@ namespace FbMonitorNative
                                           "Save all detected issues as an HTML file in the computer folder.");
             ibtnExport.Click += delegate { ExportProblemeHtml(); };
             itools.Controls.Add(ibtnExport);
+            issuesExportPath = new Label { Text = "", Width = 160, Height = 23, ForeColor = Theme.Muted,
+                Font = new Font("Segoe UI", 8), TextAlign = ContentAlignment.MiddleLeft, Margin = new Padding(4, 4, 2, 1), Tag = "muted" };
+            itools.Controls.Add(issuesExportPath);
             issuePanel.Controls.Add(itools);
             issuePanel.Controls.SetChildIndex(itools, 1);
             tpIssues.Controls.Add(issuePanel);
@@ -3794,6 +3797,9 @@ namespace FbMonitorNative
             btools.Controls.Add(blabel);
             btools.Controls.Add(boxEventSearch);
             btools.Controls.Add(bexport);
+            eventsExportPath = new Label { Text = "", Width = 160, Height = 23, ForeColor = Theme.Muted,
+                Font = new Font("Segoe UI", 8), TextAlign = ContentAlignment.MiddleLeft, Margin = new Padding(4, 4, 2, 1), Tag = "muted" };
+            btools.Controls.Add(eventsExportPath);
             boxPanel.Controls.Add(btools);
             boxPanel.Controls.SetChildIndex(btools, 1);
             boxEventsTab.Controls.Add(boxPanel);
@@ -3877,6 +3883,9 @@ namespace FbMonitorNative
             ptools.Controls.Add(psearchLabel);
             ptools.Controls.Add(payloadSearch);
             ptools.Controls.Add(pbtnExport);
+            payloadExportPath = new Label { Text = "", Width = 160, Height = 23, ForeColor = Theme.Muted,
+                Font = new Font("Segoe UI", 8), TextAlign = ContentAlignment.MiddleLeft, Margin = new Padding(4, 4, 2, 1), Tag = "muted" };
+            ptools.Controls.Add(payloadExportPath);
             payloadPanel.Controls.Add(ptools);
             payloadPanel.Controls.SetChildIndex(ptools, 1);
             tpPayload.Controls.Add(payloadPanel);
@@ -3923,6 +3932,7 @@ namespace FbMonitorNative
                 f.StartPosition = FormStartPosition.CenterParent;
                 f.Size = new Size(1080, 660);
             }
+            f.WindowState = FormWindowState.Maximized;   // Standard: maximiert
             // Zwei Panels - kein TabControl, daher keine hellen System-Kanten
             Panel pages = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg };
             analysePages = pages;
@@ -4194,6 +4204,7 @@ namespace FbMonitorNative
                 }
                 h.AppendLine("</body></html>");
                 File.WriteAllText(path, h.ToString(), Encoding.UTF8);
+                if (payloadExportPath != null) payloadExportPath.Text = path;
                 Status(Lang.T("Payload-Export gespeichert: ", "Payload export saved: ") + path);
             }
             catch (Exception ex) { Status(Lang.T("Export fehlgeschlagen: ", "Export failed: ") + ex.Message); }
@@ -4245,6 +4256,7 @@ namespace FbMonitorNative
                 }
                 h.AppendLine("</body></html>");
                 File.WriteAllText(path, h.ToString(), Encoding.UTF8);
+                if (issuesExportPath != null) issuesExportPath.Text = path;
                 Status(Lang.T("Probleme-Export gespeichert: ", "Issues export saved: ") + path);
             }
             catch (Exception ex) { Status(Lang.T("Export fehlgeschlagen: ", "Export failed: ") + ex.Message); }
@@ -4286,6 +4298,7 @@ namespace FbMonitorNative
                 }
                 h.AppendLine("</body></html>");
                 File.WriteAllText(path, h.ToString(), Encoding.UTF8);
+                if (eventsExportPath != null) eventsExportPath.Text = path;
                 Status(Lang.T("Ereignis-Export gespeichert: ", "Events export saved: ") + path);
             }
             catch (Exception ex) { Status(Lang.T("Export fehlgeschlagen: ", "Export failed: ") + ex.Message); }
@@ -4477,7 +4490,7 @@ namespace FbMonitorNative
                     else if (k == "text" || k == "message" || k == "msg" || k == "description" || k == "ereignis")
                         text = v;
                 }
-                if (text.Length > 0) res.Add(new string[] { time, art, text });
+                if (text.Length > 0) res.Add(new string[] { time, BoxEventCategory(art + " " + text), text });
                 foreach (object v in d.Values) WalkBoxEvents(v, res, depth + 1);
             }
             else
@@ -4485,6 +4498,22 @@ namespace FbMonitorNative
                 IEnumerable<object> list = node as IEnumerable<object>;
                 if (list != null) foreach (object v in list) WalkBoxEvents(v, res, depth + 1);
             }
+        }
+
+        // Kategorien wie in der Box-Oberflaeche: Alle / Telefonie / Internetverbindung / USB-Geraete / WLAN / System
+        private static string BoxEventCategory(string s)
+        {
+            string v = (s ?? "").ToLowerInvariant();
+            if (v.Contains("usb")) return Lang.T("USB-Geräte", "USB devices");
+            if (v.Contains("wlan") || v.Contains("wi-fi") || v.Contains("wifi") || v.Contains("wireless"))
+                return Lang.T("WLAN", "Wi-Fi");
+            if (v.Contains("telefon") || v.Contains("telephone") || v.Contains("ruf") || v.Contains("call") ||
+                v.Contains("fax") || v.Contains("sip") || v.Contains("isdn"))
+                return Lang.T("Telefonie", "Telephony");
+            if (v.Contains("internet") || v.Contains("verbindung") || v.Contains("connection") ||
+                v.Contains("wan") || v.Contains("dsl") || v.Contains("cable") || v.Contains("pppoe") || v.Contains("online"))
+                return Lang.T("Internetverbindung", "Internet connection");
+            return Lang.T("System", "System");
         }
 
         private string Login(string box, string user, string password)
@@ -4814,6 +4843,7 @@ namespace FbMonitorNative
         // ---------------- Box-Info (jason_boxinfo.xml) ----------------
         private string boxInfoText = "FB ...\nFRITZOS ...";
         private string boxIpText = "";
+        private DateTime boxOnlineSince = DateTime.MinValue;   // aus TR-064 NewUptime
         private string boxUptimeValue = "";
         private void UpdateBoxCompact()
         {
@@ -5011,7 +5041,8 @@ namespace FbMonitorNative
                 try
                 {
                     string sid = Login(box, user, pw);
-                    string boxIp = ReadBoxWanIp(box, user, pw);   // lokal von der Box, kein externer Dienst
+                    string boxIp; long wanUptime;
+                    ReadBoxWanInfo(box, user, pw, out boxIp, out wanUptime);   // lokal von der Box, kein externer Dienst
                     LoadDeviceNames(box, sid);
                     LoadBoxUptime(box, sid);
                     string[] ifaces = DetectInterfaces(box, sid);
@@ -5036,10 +5067,6 @@ namespace FbMonitorNative
                 publicIp = boxIp;
                 UpdateTitle();
                 Log("Öffentliche IP (Box): " + boxIp);
-            }
-            else
-            {
-                if (string.IsNullOrEmpty(publicIp)) FetchPublicIp();   // Fallback nur, wenn noch keine IP da ist
             }
             if (ifaces != null && ifaces.Length > 0 && !string.IsNullOrEmpty(boxModel))
             {
@@ -5771,7 +5798,7 @@ UNTEN LINKS
 Pro Gerät = jedes Gerät mit Hersteller und Paketanzahl. Spaltenbreiten können mit der Maus angepasst werden; der System-Hinweis steht im Geräteprofil. «Zufalls-MAC» kennzeichnet Geräte im Privatsphäre-Modus. Doppelklick öffnet das Geräteprofil. Log = Ereignisse und Fehler.
 GERÄTEPROFIL (Doppelklick auf ein Gerät in Verbindungen oder Pro Gerät)
 Zeigt live: Name, IP, MAC, Hersteller, vermutetes System, Status (aktiv/Leerlauf/inaktiv), erster und letzter Kontakt, Pakete, Volumen, aktuelle Rate, Inhalte-Kategorien, erkannte Dienste (mDNS/SSDP) und genutzte DNS-Server. Zusätzlich: HTTP-User-Agent und Statuscodes, HTTP-Server-Header von Geräten im Netz, TCP-Kennzahlen (SYN/SYN-ACK/RST/SYN erneut/ohne Antwort), TLS-JA3-Fingerprint mit TLS-Version/ALPN/GREASE, DHCP-Lease mit Router/DNS/Domäne/Client-ID sowie Broadcast-/Multicast-Last (auch mDNS/SSDP-Pakete). Darunter stehen alle Ziele (nicht nur die größten) mit aufgelöstem Namen bzw. Domain, Ziel-IP, Kategorie, Protokoll, Upload, Download, Paketanzahl, Land (Flagge) und letztem Kontakt — sortierbar und per Spaltenzug breitenverstellbar. über der Zieltabelle zeigt ein kleines Chart den Aktivitätsverlauf des Geräts (2-Sekunden-Fenster); darunter stehen die Verbindungsziele mit Anzahl und Protokollfarben wie im Hauptfenster. Rechtsklick auf ein Ziel öffnet ein Menü: die IP im Standardbrowser suchen (Standard: DuckDuckGo, Suchdienst in der INI unter [Search] einstellbar), `http://IP` öffnen oder die IP kopieren. Fensterposition und -größe werden gespeichert; das Profil folgt dem hellen/dunklen Design.
-ANALYSEN-FENSTER (schmaler Button „Analysen“ unter den Buttons Start/FB/Info; auch per Klick auf eine Windows-Benachrichtigung): eigene große Ansicht mit den Bereichen Probleme, Payload und FB-Ereignisse (umschaltbar per Button) — alles ausführlich auf einem Blick. Position und Größe werden gespeichert, das Fenster folgt dem hellen/dunklen Design.
+ANALYSEN-FENSTER (schmaler Button „Analysen“ unter den Buttons Start/FB/Info; auch per Klick auf eine Windows-Benachrichtigung): eigene große Ansicht mit den Bereichen Probleme, Payload und FB-Ereignisse (umschaltbar per Button) — alles ausführlich auf einem Blick. Position und Größe werden gespeichert; beide Zusatzfenster öffnen standardmäßig maximiert und folgen dem hellen/dunklen Design.
 Probleme = gesammelte Fehler und Warnungen (neueste zuerst), farblich nach Schwere. Rechtsklick auf eine Meldung zeigt Details (Gerät, Fakten, passende Verbindungen, Log-Auszug), filtert das Gerät, öffnet sein Profil, springt ins Log oder kopiert die Meldung. Der Probleme-Export speichert alle Meldungen als HTML-Datei im Rechner-Unterordner; Einträge werden nicht automatisch gelöscht, das Suchfeld filtert nach Text, Art oder Uhrzeit. Auch auffällige Pakete werden gemeldet: ICMP nicht erreichbar/Redirect/Zeitüberschreitung sowie DNS-Fehler (z. B. NXDOMAIN). DoH-/DoT-Hinweise zeigen, wenn ein Gerät verschlüsseltes DNS an einen externen Anbieter richtet — je Gerät und Ziel nur einmal. Ein MAC-Wechsel bei derselben IP (etwa durch Zufalls-MAC) wird ebenfalls als Hinweis gemeldet. Weitere Hinweise: Portscan (viele Ports in 10 Sekunden), SYN ohne SYN-ACK, RST ohne Verbindung, HTTP-5xx-Fehler und ein zweiter DHCP-Server im Netz. Ist oben 'Melden' aktiviert, erscheint jedes neue Problem zusätzlich als Windows-Benachrichtigung neben der Uhr — auch bei minimiertem Fenster; ein Klick auf die Meldung öffnet das Analysen-Fenster mit der Register Probleme.
 FB-Ereignisse = Meldungen aus dem Box-Log (Oberfläche #/log), gelesen über data.lua?page=log mit der bestehenden Sitzung, etwa einmal pro Minute aktualisiert — mit Suche und HTML-Export.
 
@@ -5805,7 +5832,7 @@ Payload, HTTP-User-Agent, JA3 und TLS-SNI setzen unverschluesselte Header/Handsh
 
 @"Kein Proxy, kein Webserver, kein Browser: Die EXE verbindet sich direkt mit der FRITZBox.
 
-Die eigene IP im Titel kommt lokal aus der Box (TR-064); nur bei CGNAT wird sie einmalig über RIPEstat geholt. An RIPEstat (EU, HTTPS) gehen ausschließlich öffentliche Ziel-IPs für die Länderflaggen. Kein Passwort, keine lokalen IPs, keine Gerätenamen, keine Domains, keine Ports.
+Die eigene IP im Titel kommt ausschließlich lokal aus der Box (TR-064); bei CGNAT bleibt sie leer. An RIPEstat (EU, HTTPS) gehen nur öffentliche Ziel-IPs für die Länderflaggen. Kein Passwort, keine lokalen IPs, keine Gerätenamen, keine Domains, keine Ports.
 Abschaltbar über die Checkbox GeoIP (online). Alle Daten und Auswertungen bleiben lokal im Programmordner.
 
 Das Box-Passwort wird nie gespeichert oder geschrieben; die Sitzungskennung (SID) bleibt nur im Arbeitsspeicher. Das Protokoll (fritz_monitor.log) enthält nur Ereignisse und Fehler - keine Passwörter, keine Sitzungskennung, keine Verbindungsdaten oder Gerätelisten. Payload-Inhalte landen ebenfalls nie in einer Datei.
@@ -5887,7 +5914,7 @@ Below the connections are the protocol bar, the percentage distribution and the 
 BOTTOM LEFT
 Per device = each device with vendor and packet count. Column widths are adjustable; the system hint is in the device profile. «Random MAC» marks privacy mode. Double-click opens the device profile. Log = events and errors.
 DEVICE PROFILE (double-click a device in Connections or Per device)
-Shows live: name, IP, MAC, vendor, suspected system, status, first and last contact, packets, volume, current rate, content categories, detected services and DNS servers. Also HTTP user agent/status codes, HTTP server headers of devices in the network, TCP counters (SYN/SYN-ACK/RST/retries/no reply), TLS JA3 fingerprint with version/ALPN/GREASE, DHCP lease with router/DNS/domain/client ID and broadcast/multicast load. Below are ALL destinations with resolved name/domain, IP, category, protocol, upload, download, packets, country (flag) and last contact - sortable and resizable. A small chart above the destination table shows the device activity over time (2-second intervals); below it the number of destinations and protocol colours as in the main window. Right-click a destination: search the IP in the default browser (DuckDuckGo by default, configurable under [Search] in the INI), open http://IP or copy the IP. Window position and size are saved; the profile follows the light/dark theme.
+Shows live: name, IP, MAC, vendor, suspected system, status, first and last contact, packets, volume, current rate, content categories, detected services and DNS servers. Also HTTP user agent/status codes, HTTP server headers of devices in the network, TCP counters (SYN/SYN-ACK/RST/retries/no reply), TLS JA3 fingerprint with version/ALPN/GREASE, DHCP lease with router/DNS/domain/client ID and broadcast/multicast load. Below are ALL destinations with resolved name/domain, IP, category, protocol, upload, download, packets, country (flag) and last contact - sortable and resizable. A small chart above the destination table shows the device activity over time (2-second intervals); below it the number of destinations and protocol colours as in the main window. Right-click a destination: search the IP in the default browser (DuckDuckGo by default, configurable under [Search] in the INI), open http://IP or copy the IP. Window position and size are saved; both extra windows open maximized by default and follow the light/dark theme.
 ANALYSIS WINDOW (narrow 'Analysis' button below the Start/FB/Info buttons; also via clicking a Windows notification): a large separate view with the Issues, Payload and Box events sections (switch with buttons) - everything in detail at a glance. Position and size are saved, the window follows the light/dark theme.
 Issues = collected errors and warnings (newest first), coloured by severity. Right-click an issue shows details (device, facts, related connections, log excerpt), filters the device, opens its profile, jumps to the log or copies the message. The issues export saves all messages as an HTML file in the computer subfolder; entries are never deleted automatically, the search box filters by text, type or time. Unusual packets are reported too: ICMP unreachable/redirect/time exceeded and DNS errors (e.g. NXDOMAIN). DoH/DoT hints show encrypted DNS at an external provider - once per device and target. MAC changes on the same IP, port scans (many ports in 10 seconds), SYN without SYN-ACK, RST without connection, HTTP 5xx errors and a second DHCP server are reported as well. With 'Notify' enabled in the header, every new issue also appears as a Windows notification near the clock - even when minimized; clicking the message opens the analysis window on the Issues tab.
 Box events = messages from the box log (UI #/log), read via data.lua?page=log with the existing session and refreshed about once a minute - with search and HTML export.
@@ -5922,7 +5949,7 @@ Payload, HTTP user agent, JA3 and TLS-SNI require unencrypted headers/handshakes
 
 @"No proxy, no web server, no browser: the EXE connects directly to the FRITZBox.
 
-The IP in the title is read locally from the box (TR-064); only with CGNAT it is fetched once from RIPEstat. Only public destination IPs are sent to RIPEstat (EU, HTTPS) for the country flags. No password, no local IPs, no device names, no domains, no ports.
+The IP in the title is read locally from the box only (TR-064); with CGNAT it stays empty. Only public destination IPs are sent to RIPEstat (EU, HTTPS) for the country flags. No password, no local IPs, no device names, no domains, no ports.
 Disable it with the GeoIP checkbox (online). All data and analysis stays local in the program folder.
 
 The box password is never stored or written; the session ID (SID) stays in memory only. The log (fritz_monitor.log) contains only events and errors - no passwords, no session ID, no connection data or device lists. Payload content never lands in a file.
@@ -6006,11 +6033,27 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                    " | " + Lang.T("Geräte", "Devices") + ": " + state.HostCount() +
                    (string.IsNullOrEmpty(publicIp) ? "" : " | IP " + publicIp) +
                    " | " + Lang.T("Gesamtlaufzeit", "Total uptime") + ": " +
-                   (string.IsNullOrEmpty(boxUptimeValue) ? "–" : boxUptimeValue);
+                   (string.IsNullOrEmpty(boxUptimeValue) ? "–" : boxUptimeValue) +
+                    (boxOnlineSince == DateTime.MinValue ? "" :
+                     " | " + Lang.T("Online seit", "Online since") + " " +
+                     (boxOnlineSince.Date == DateTime.Now.Date
+                         ? boxOnlineSince.ToString("HH:mm", De)
+                         : boxOnlineSince.ToString("dd.MM. HH:mm", De)));
         }
 
         // WAN-IP lokal von der FRITZBox lesen (TR-064, Port 49000 - wie schon der MAC-Abruf)
-        private string ReadBoxWanIp(string box, string user, string password)
+        private void ReadBoxWanInfo(string box, string user, string password, out string ip, out long uptime)
+        {
+            string auth = "Basic " + Convert.ToBase64String(
+                Encoding.GetEncoding("ISO-8859-1").GetBytes(user + ":" + password));
+            ip = SoapValue(box, auth, "GetExternalIPAddress", "NewExternalIPAddress");
+            string up = SoapValue(box, auth, "GetStatusInfo", "NewUptime");
+            uptime = 0;
+            if (long.TryParse(up, out uptime) && uptime > 0)
+                boxOnlineSince = DateTime.Now.AddSeconds(-uptime);
+        }
+
+        private string SoapValue(string box, string auth, string action, string tag)
         {
             try
             {
@@ -6019,27 +6062,25 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                 string soap = "<?xml version=\"1.0\" encoding=\"utf-8\"?>" +
                     "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" " +
                     "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">" +
-                    "<s:Body><u:GetExternalIPAddress xmlns:u=\"urn:schemas-upnp-org:service:WANIPConnection:1\"/>" +
+                    "<s:Body><u:" + action + " xmlns:u=\"urn:schemas-upnp-org:service:WANIPConnection:1\"/>" +
                     "</s:Body></s:Envelope>";
                 HttpWebRequest r = (HttpWebRequest)WebRequest.Create(url);
                 r.Method = "POST";
                 r.Timeout = 5000; r.ReadWriteTimeout = 5000; r.Proxy = null;
                 r.ContentType = "text/xml; charset=\"utf-8\"";
-                r.Headers["SOAPACTION"] = "\"urn:schemas-upnp-org:service:WANIPConnection:1#GetExternalIPAddress\"";
-                r.Headers["Authorization"] = "Basic " + Convert.ToBase64String(
-                    Encoding.GetEncoding("ISO-8859-1").GetBytes(user + ":" + password));
+                r.Headers["SOAPACTION"] = "\"urn:schemas-upnp-org:service:WANIPConnection:1#" + action + "\"";
+                r.Headers["Authorization"] = auth;
                 byte[] body = Encoding.UTF8.GetBytes(soap);
                 r.ContentLength = body.Length;
                 using (Stream st = r.GetRequestStream()) st.Write(body, 0, body.Length);
                 using (HttpWebResponse resp = (HttpWebResponse)r.GetResponse())
                 using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
                 {
-                    Match m = Regex.Match(sr.ReadToEnd(), "<NewExternalIPAddress>([^<]+)</NewExternalIPAddress>");
-                    if (m.Success) return m.Groups[1].Value.Trim();
+                    Match m = Regex.Match(sr.ReadToEnd(), "<" + tag + ">([^<]+)</" + tag + ">");
+                    return m.Success ? m.Groups[1].Value.Trim() : null;
                 }
             }
-            catch (Exception ex) { Log("Box-WAN-IP nicht lesbar: " + ex.Message); }
-            return null;
+            catch { return null; }
         }
 
         // Nur echte oeffentliche IPv4 als "IP" im Titel zeigen (kein CGNAT/privat)
@@ -6051,56 +6092,6 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             if (Tools.IsPrivate(s) || s.StartsWith("100.64.") || s.StartsWith("169.254.") || s == "0.0.0.0") return false;
             byte[] b = a.GetAddressBytes();
             return b[0] != 0 && b[0] != 127;
-        }
-
-        // Fallback: eigene IP ueber RIPEstat (HTTPS), falls die Box keine oeffentliche IPv4 meldet
-        private void FetchPublicIp()
-        {
-            Thread t = new Thread(new ThreadStart(delegate
-            {
-                string ip = null;
-                try
-                {
-                    // IPv4 bevorzugen und TLS korrekt gegen stat.ripe.net validieren.
-                    // Kein ServicePoint-Bind: der wird von allen RIPEstat-Requests geteilt.
-                    IPAddress dest = Dns.GetHostAddresses("stat.ripe.net")
-                        .First(a => a.AddressFamily == AddressFamily.InterNetwork);
-                    using (TcpClient tcp = new TcpClient())
-                    {
-                        tcp.ReceiveTimeout = 5000; tcp.SendTimeout = 5000;
-                        tcp.Connect(dest, 443);
-                        using (SslStream ssl = new SslStream(tcp.GetStream(), false))
-                        {
-                            ssl.ReadTimeout = 5000; ssl.WriteTimeout = 5000;
-                            ssl.AuthenticateAsClient("stat.ripe.net", null,
-                                System.Security.Authentication.SslProtocols.Tls12, false);
-                            byte[] req = Encoding.ASCII.GetBytes(
-                                "GET /data/whats-my-ip/data.json HTTP/1.1\r\nHost: stat.ripe.net\r\n" +
-                                "Connection: close\r\n\r\n");
-                            ssl.Write(req, 0, req.Length);
-                            using (StreamReader sr = new StreamReader(ssl, Encoding.UTF8))
-                            {
-                                Match m = Regex.Match(sr.ReadToEnd(), "\"ip\":\"([^\"]+)\"");
-                                if (m.Success) ip = m.Groups[1].Value;
-                            }
-                        }
-                    }
-                }
-                catch { }
-                if (ip == null) return;
-                try
-                {
-                    BeginInvoke(new Action(delegate
-                    {
-                        publicIp = ip;
-                        UpdateTitle();
-                        Log("Öffentliche IP: " + ip);
-                    }));
-                }
-                catch { }
-            }));
-            t.IsBackground = true;
-            t.Start();
         }
 
         private void WheelGrid(DataGridView grid, DarkScrollBar bar, MouseEventArgs e)
