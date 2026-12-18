@@ -2768,6 +2768,12 @@ namespace FbMonitorNative
         private TextBox issueDetail;
         private TabPage logTab;
         private readonly List<string[]> issues = new List<string[]>();
+        private readonly List<string[]> boxEvents = new List<string[]>();   // Ereignisse aus der FRITZBox
+        private Panel boxEventsTab;
+        private DataGridView dgBoxEvents;
+        private TextBox boxEventSearch;
+        private TextBox boxEventDetail;
+        private DateTime lastBoxEventsFetch = DateTime.MinValue;
         private Label dnsLabel;
         private readonly HashSet<string> dnsNotice = new HashSet<string>();
         private readonly Dictionary<string, string> seenMac = new Dictionary<string, string>();
@@ -2963,6 +2969,7 @@ namespace FbMonitorNative
             };
             Log("Bereit. Box-Passwort eingeben und Enter drücken.");
             AutoDetectBox();
+            FetchPublicIp();   // öffentliche IP sofort beim Start (HTTPS, RIPEstat)
             UpdateTitle();
         }
 
@@ -3738,6 +3745,60 @@ namespace FbMonitorNative
             issuePanel.Controls.SetChildIndex(itools, 1);
             tpIssues.Controls.Add(issuePanel);
             SetTip(filterTip, tpIssues, "Erkannte Fehler und Warnungen - neueste zuerst. Rechtsklick: Details, Gerät filtern, Profil, Log, Kopieren.", "Detected errors and warnings - newest first. Right-click: details, device filter, profile, log, copy.");
+            // FB-Ereignisse: eigene Seite im Analysen-Fenster
+            boxEventsTab = new Panel { BackColor = Theme.Card, ForeColor = Theme.TextColor };
+            dgBoxEvents = MakeGrid("Zeit", "Art", "Ereignis");
+            SetHeader(dgBoxEvents, 0, "Zeit", "Time");
+            SetHeader(dgBoxEvents, 1, "Art", "Type");
+            SetHeader(dgBoxEvents, 2, "Ereignis", "Event");
+            dgBoxEvents.Columns[0].FillWeight = 35;
+            dgBoxEvents.Columns[1].FillWeight = 35;
+            dgBoxEvents.Columns[2].FillWeight = 180;
+            dgBoxEvents.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+            dgBoxEvents.MultiSelect = false;
+            dgBoxEvents.Font = new Font("Segoe UI", 10);
+            boxEventDetail = new TextBox
+            {
+                Multiline = true, ReadOnly = true, Dock = DockStyle.Bottom, Height = 180,
+                BackColor = Theme.Input, ForeColor = Theme.TextColor,
+                Font = new Font("Consolas", 9), ScrollBars = ScrollBars.Both, WordWrap = false
+            };
+            SetText(boxEventDetail, "Zeile auswählen, um das Ereignis zu sehen.", "Select a row to see the event.");
+            dgBoxEvents.SelectionChanged += delegate
+            {
+                if (dgBoxEvents.CurrentRow == null || !(dgBoxEvents.CurrentRow.Tag is string[])) return;
+                string[] ev = (string[])dgBoxEvents.CurrentRow.Tag;
+                boxEventDetail.Text = Lang.T("Zeit", "Time") + ": " + ev[0] + Environment.NewLine +
+                                      Lang.T("Art", "Type") + ": " + ev[1] + Environment.NewLine + Environment.NewLine + ev[2];
+            };
+            Panel boxPanel = new Panel { Dock = DockStyle.Fill };
+            boxPanel.Controls.Add(dgBoxEvents);
+            boxPanel.Controls.Add(boxEventDetail);
+            FlowLayoutPanel btools = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Top, Height = 30, WrapContents = false, BackColor = Theme.Card,
+                Padding = new Padding(2, 3, 2, 2), Margin = Padding.Empty
+            };
+            Label blabel = new Label { Text = Lang.T("Suche:", "Search:"), Width = 52, Height = 23,
+                ForeColor = Theme.Muted, Font = new Font("Segoe UI", 9), TextAlign = ContentAlignment.MiddleLeft,
+                Margin = new Padding(2, 3, 2, 1) };
+            SetText(blabel, "Suche:", "Search:");
+            boxEventSearch = new TextBox { Width = 160, BackColor = Theme.Input, ForeColor = Theme.TextColor,
+                Font = new Font("Segoe UI", 9), BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(2, 1, 2, 1) };
+            boxEventSearch.TextChanged += delegate { FillBoxEventsGrid(); };
+            SetTip(filterTip, boxEventSearch, "FB-Ereignisse durchsuchen", "Search box events");
+            Button bexport = new Button { FlatStyle = FlatStyle.Flat, Height = 24, Width = 150,
+                BackColor = Theme.Btn, ForeColor = Theme.TextColor, Margin = new Padding(6, 1, 2, 1) };
+            SetText(bexport, "Ereignis-Export", "Events export");
+            bexport.Click += delegate { ExportBoxEventsHtml(); };
+            btools.Controls.Add(blabel);
+            btools.Controls.Add(boxEventSearch);
+            btools.Controls.Add(bexport);
+            boxPanel.Controls.Add(btools);
+            boxPanel.Controls.SetChildIndex(btools, 1);
+            boxEventsTab.Controls.Add(boxPanel);
+            SetTip(filterTip, boxEventsTab, "Ereignisse der FRITZBox (aus dem Box-Log) - mit Suche und HTML-Export.",
+                                          "FRITZBox events (from the box log) - with search and HTML export.");
             // Probleme und Payload leben jetzt im Analysen-Fenster (schmaler Button unten rechts in der Kopfzeile)
             Panel tpPayload = new Panel { BackColor = Theme.Card, ForeColor = Theme.TextColor };
             SetText(tpPayload, "Payload", "Payload");
@@ -3867,10 +3928,11 @@ namespace FbMonitorNative
             analysePages = pages;
             if (issuesTab != null) { issuesTab.Dock = DockStyle.Fill; pages.Controls.Add(issuesTab); }
             if (analysePayloadTab != null) { analysePayloadTab.Dock = DockStyle.Fill; pages.Controls.Add(analysePayloadTab); }
+            if (boxEventsTab != null) { boxEventsTab.Dock = DockStyle.Fill; pages.Controls.Add(boxEventsTab); }
             Panel nav = new Panel { Dock = DockStyle.Top, Height = 36, BackColor = Theme.Bg };
-            analyseNav = new Button[2];
-            string[] navDe = { "Probleme", "Payload" }, navEn = { "Issues", "Payload" };
-            for (int i = 0; i < 2; i++)
+            analyseNav = new Button[3];
+            string[] navDe = { "Probleme", "Payload", "FB-Ereignisse" }, navEn = { "Issues", "Payload", "Box events" };
+            for (int i = 0; i < analyseNav.Length; i++)
             {
                 Button nb = new Button
                 {
@@ -3892,7 +3954,7 @@ namespace FbMonitorNative
             f.Load += delegate
             {
                 Theme.ApplyWindow(f);
-                Theme.ApplyScroll(dgIssues, issueDetail, dgPayload, payloadDetail);
+                Theme.ApplyScroll(dgIssues, issueDetail, dgPayload, payloadDetail, dgBoxEvents, boxEventDetail);
             };
             f.ResizeEnd += delegate
             {
@@ -3912,6 +3974,7 @@ namespace FbMonitorNative
             analysePage = idx;
             if (issuesTab != null) issuesTab.Visible = idx == 0;
             if (analysePayloadTab != null) analysePayloadTab.Visible = idx == 1;
+            if (boxEventsTab != null) boxEventsTab.Visible = idx == 2;
             if (analyseNav != null)
                 for (int i = 0; i < analyseNav.Length; i++)
                 {
@@ -3928,6 +3991,7 @@ namespace FbMonitorNative
             analyseForm.Show();
             analyseForm.Activate();
             UiTick(this, EventArgs.Empty);   // sofort frisch fuellen
+            FillBoxEventsGrid();
         }
 
         [System.Runtime.InteropServices.DllImport("iphlpapi.dll")]
@@ -3977,7 +4041,7 @@ namespace FbMonitorNative
                 Theme.ApplyWindow(analyseForm);
                 ShowAnalysePage(analysePage);
                 if (analysePages != null) analysePages.BackColor = Theme.Bg;
-                Theme.ApplyScroll(dgIssues, issueDetail, dgPayload, payloadDetail);
+                Theme.ApplyScroll(dgIssues, issueDetail, dgPayload, payloadDetail, dgBoxEvents, boxEventDetail);
                 analyseForm.Invalidate(true);
             }
         }
@@ -4186,6 +4250,47 @@ namespace FbMonitorNative
             catch (Exception ex) { Status(Lang.T("Export fehlgeschlagen: ", "Export failed: ") + ex.Message); }
         }
 
+        // FB-Ereignisse als HTML (hell/dunkel)
+        private void ExportBoxEventsHtml()
+        {
+            try
+            {
+                string dir = Path.GetDirectoryName(settingsPath);
+                string path = Path.Combine(dir, "fb_ereignisse_" + DateTime.Now.ToString("yyyyMMdd_HHmmss", De) + ".html");
+                StringBuilder h = new StringBuilder();
+                string bg = Theme.Light ? "#f5f7fa" : "#0b1524";
+                string fg = Theme.Light ? "#1e293b" : "#e8f0fc";
+                string card = Theme.Light ? "#ffffff" : "#101e31";
+                string border = Theme.Light ? "#cbd5e1" : "#26405c";
+                string accent = Theme.Light ? "#e7edf4" : "#16283f";
+                string muted = Theme.Light ? "#5b6b7f" : "#8fa8c7";
+                h.AppendLine("<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\">");
+                h.AppendLine("<title>FBLM - " + Lang.T("FB-Ereignisse", "Box events") + "</title>");
+                h.AppendLine("<style>body{font-family:'Segoe UI',Arial;background:" + bg + ";color:" + fg +
+                    ";margin:24px auto;max-width:1080px;line-height:1.45}h2{font-size:20px;margin:0 0 4px}" +
+                    ".sum{color:" + muted + ";margin:6px 0 20px;font-size:13px}" +
+                    ".card{background:" + card + ";border:1px solid " + border + ";border-radius:10px;margin:0 0 12px;padding:10px 16px}" +
+                    ".head{color:" + muted + ";font-size:12px;border-bottom:1px solid " + border + ";padding-bottom:6px;margin-bottom:7px}" +
+                    ".art{display:inline-block;padding:1px 10px;margin-right:8px;border-radius:10px;font-size:12px;font-weight:bold;background:" + accent + "}" +
+                    ".msg{font-size:13.5px;white-space:pre-wrap;word-break:break-word}" +
+                    "</style></head><body>");
+                h.AppendLine("<h2>FBLM - " + Lang.T("FB-Ereignisse", "Box events") + "</h2>");
+                h.AppendLine("<p class=\"sum\">" + WebUtility.HtmlEncode(DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss", De) +
+                    " · " + boxEvents.Count + " " + Lang.T("Einträge", "entries")) + "</p>");
+                foreach (string[] ev in boxEvents)
+                {
+                    h.Append("<div class=\"card\"><div class=\"head\"><span class=\"art\">")
+                     .Append(WebUtility.HtmlEncode(ev[1])).Append("</span>")
+                     .Append(WebUtility.HtmlEncode(ev[0])).Append("</div>");
+                    h.Append("<div class=\"msg\">").Append(WebUtility.HtmlEncode(ev[2])).Append("</div></div>");
+                }
+                h.AppendLine("</body></html>");
+                File.WriteAllText(path, h.ToString(), Encoding.UTF8);
+                Status(Lang.T("Ereignis-Export gespeichert: ", "Events export saved: ") + path);
+            }
+            catch (Exception ex) { Status(Lang.T("Export fehlgeschlagen: ", "Export failed: ") + ex.Message); }
+        }
+
         private void ApplyLanguage()
         {
             foreach (Action a in langActions) a();
@@ -4326,6 +4431,60 @@ namespace FbMonitorNative
             using (HttpWebResponse resp = (HttpWebResponse)r.GetResponse())
             using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
                 return sr.ReadToEnd();
+        }
+
+        // Ereignisse aus der Box-Oberflaeche (#/log) ueber data.lua?page=log holen
+        private void LoadBoxEvents(string box, string sid)
+        {
+            try
+            {
+                string json = PostText(box + "/data.lua", sid, "log", 8000);
+                List<string[]> parsed = new List<string[]>();
+                try
+                {
+                    JavaScriptSerializer js = new JavaScriptSerializer();
+                    js.MaxJsonLength = 8 * 1024 * 1024;
+                    WalkBoxEvents(js.DeserializeObject(json), parsed, 0);
+                }
+                catch { }
+                BeginInvoke(new Action(delegate
+                {
+                    boxEvents.Clear();
+                    boxEvents.AddRange(parsed);
+                    FillBoxEventsGrid();
+                }));
+            }
+            catch (Exception ex) { Log("FB-Ereignisse nicht lesbar: " + ex.Message); }
+        }
+
+        // FRITZOS-Versionen nennen die Felder unterschiedlich - daher generisch suchen
+        private static void WalkBoxEvents(object node, List<string[]> res, int depth)
+        {
+            if (node == null || depth > 12 || res.Count >= 500) return;
+            Dictionary<string, object> d = node as Dictionary<string, object>;
+            if (d != null)
+            {
+                string time = "", art = "", text = "";
+                foreach (KeyValuePair<string, object> kv in d)
+                {
+                    string v = kv.Value == null ? "" : kv.Value.ToString();
+                    if (v.Length == 0) continue;
+                    string k = kv.Key.ToLowerInvariant();
+                    if (k == "date" || k == "time" || k == "timestamp" || k == "datetime" || k == "datum")
+                        time = (time + " " + v).Trim();
+                    else if (k == "type" || k == "level" || k == "art" || k == "category" || k == "prio")
+                        art = v;
+                    else if (k == "text" || k == "message" || k == "msg" || k == "description" || k == "ereignis")
+                        text = v;
+                }
+                if (text.Length > 0) res.Add(new string[] { time, art, text });
+                foreach (object v in d.Values) WalkBoxEvents(v, res, depth + 1);
+            }
+            else
+            {
+                IEnumerable<object> list = node as IEnumerable<object>;
+                if (list != null) foreach (object v in list) WalkBoxEvents(v, res, depth + 1);
+            }
         }
 
         private string Login(string box, string user, string password)
@@ -4856,6 +5015,7 @@ namespace FbMonitorNative
                     LoadDeviceNames(box, sid);
                     LoadBoxUptime(box, sid);
                     string[] ifaces = DetectInterfaces(box, sid);
+                    LoadBoxEvents(box, sid);
                     BeginInvoke(new Action(delegate { StartCaptureReady(box, sid, ifaces, boxIp); }));
                 }
                 catch (Exception ex)
@@ -4879,7 +5039,7 @@ namespace FbMonitorNative
             }
             else
             {
-                FetchPublicIp();   // CGNAT oder TR-064 nicht verfuegbar -> RIPEstat als Fallback
+                if (string.IsNullOrEmpty(publicIp)) FetchPublicIp();   // Fallback nur, wenn noch keine IP da ist
             }
             if (ifaces != null && ifaces.Length > 0 && !string.IsNullOrEmpty(boxModel))
             {
@@ -5611,8 +5771,9 @@ UNTEN LINKS
 Pro Gerät = jedes Gerät mit Hersteller und Paketanzahl. Spaltenbreiten können mit der Maus angepasst werden; der System-Hinweis steht im Geräteprofil. «Zufalls-MAC» kennzeichnet Geräte im Privatsphäre-Modus. Doppelklick öffnet das Geräteprofil. Log = Ereignisse und Fehler.
 GERÄTEPROFIL (Doppelklick auf ein Gerät in Verbindungen oder Pro Gerät)
 Zeigt live: Name, IP, MAC, Hersteller, vermutetes System, Status (aktiv/Leerlauf/inaktiv), erster und letzter Kontakt, Pakete, Volumen, aktuelle Rate, Inhalte-Kategorien, erkannte Dienste (mDNS/SSDP) und genutzte DNS-Server. Zusätzlich: HTTP-User-Agent und Statuscodes, HTTP-Server-Header von Geräten im Netz, TCP-Kennzahlen (SYN/SYN-ACK/RST/SYN erneut/ohne Antwort), TLS-JA3-Fingerprint mit TLS-Version/ALPN/GREASE, DHCP-Lease mit Router/DNS/Domäne/Client-ID sowie Broadcast-/Multicast-Last (auch mDNS/SSDP-Pakete). Darunter stehen alle Ziele (nicht nur die größten) mit aufgelöstem Namen bzw. Domain, Ziel-IP, Kategorie, Protokoll, Upload, Download, Paketanzahl, Land (Flagge) und letztem Kontakt — sortierbar und per Spaltenzug breitenverstellbar. über der Zieltabelle zeigt ein kleines Chart den Aktivitätsverlauf des Geräts (2-Sekunden-Fenster); darunter stehen die Verbindungsziele mit Anzahl und Protokollfarben wie im Hauptfenster. Rechtsklick auf ein Ziel öffnet ein Menü: die IP im Standardbrowser suchen (Standard: DuckDuckGo, Suchdienst in der INI unter [Search] einstellbar), `http://IP` öffnen oder die IP kopieren. Fensterposition und -größe werden gespeichert; das Profil folgt dem hellen/dunklen Design.
-ANALYSEN-FENSTER (schmaler Button „Analysen“ unter den Buttons Start/FB/Info; auch per Klick auf eine Windows-Benachrichtigung): eigene große Ansicht mit den Bereichen Probleme und Payload (umschaltbar per Button) — alles ausführlich auf einem Blick. Position und Größe werden gespeichert, das Fenster folgt dem hellen/dunklen Design.
+ANALYSEN-FENSTER (schmaler Button „Analysen“ unter den Buttons Start/FB/Info; auch per Klick auf eine Windows-Benachrichtigung): eigene große Ansicht mit den Bereichen Probleme, Payload und FB-Ereignisse (umschaltbar per Button) — alles ausführlich auf einem Blick. Position und Größe werden gespeichert, das Fenster folgt dem hellen/dunklen Design.
 Probleme = gesammelte Fehler und Warnungen (neueste zuerst), farblich nach Schwere. Rechtsklick auf eine Meldung zeigt Details (Gerät, Fakten, passende Verbindungen, Log-Auszug), filtert das Gerät, öffnet sein Profil, springt ins Log oder kopiert die Meldung. Der Probleme-Export speichert alle Meldungen als HTML-Datei im Rechner-Unterordner; Einträge werden nicht automatisch gelöscht, das Suchfeld filtert nach Text, Art oder Uhrzeit. Auch auffällige Pakete werden gemeldet: ICMP nicht erreichbar/Redirect/Zeitüberschreitung sowie DNS-Fehler (z. B. NXDOMAIN). DoH-/DoT-Hinweise zeigen, wenn ein Gerät verschlüsseltes DNS an einen externen Anbieter richtet — je Gerät und Ziel nur einmal. Ein MAC-Wechsel bei derselben IP (etwa durch Zufalls-MAC) wird ebenfalls als Hinweis gemeldet. Weitere Hinweise: Portscan (viele Ports in 10 Sekunden), SYN ohne SYN-ACK, RST ohne Verbindung, HTTP-5xx-Fehler und ein zweiter DHCP-Server im Netz. Ist oben 'Melden' aktiviert, erscheint jedes neue Problem zusätzlich als Windows-Benachrichtigung neben der Uhr — auch bei minimiertem Fenster; ein Klick auf die Meldung öffnet das Analysen-Fenster mit der Register Probleme.
+FB-Ereignisse = Meldungen aus dem Box-Log (Oberfläche #/log), gelesen über data.lua?page=log mit der bestehenden Sitzung, etwa einmal pro Minute aktualisiert — mit Suche und HTML-Export.
 
 TRAFFIC ÜBER ZEIT
 Der Chart links oben zeigt den Datenverkehr der letzten zwei Minuten (2-Sekunden-Intervalle) als Fläche; unten stehen Start- und Endzeit, oben rechts die Spitze im Zeitfenster.",
@@ -5727,8 +5888,9 @@ BOTTOM LEFT
 Per device = each device with vendor and packet count. Column widths are adjustable; the system hint is in the device profile. «Random MAC» marks privacy mode. Double-click opens the device profile. Log = events and errors.
 DEVICE PROFILE (double-click a device in Connections or Per device)
 Shows live: name, IP, MAC, vendor, suspected system, status, first and last contact, packets, volume, current rate, content categories, detected services and DNS servers. Also HTTP user agent/status codes, HTTP server headers of devices in the network, TCP counters (SYN/SYN-ACK/RST/retries/no reply), TLS JA3 fingerprint with version/ALPN/GREASE, DHCP lease with router/DNS/domain/client ID and broadcast/multicast load. Below are ALL destinations with resolved name/domain, IP, category, protocol, upload, download, packets, country (flag) and last contact - sortable and resizable. A small chart above the destination table shows the device activity over time (2-second intervals); below it the number of destinations and protocol colours as in the main window. Right-click a destination: search the IP in the default browser (DuckDuckGo by default, configurable under [Search] in the INI), open http://IP or copy the IP. Window position and size are saved; the profile follows the light/dark theme.
-ANALYSIS WINDOW (narrow 'Analysis' button below the Start/FB/Info buttons; also via clicking a Windows notification): a large separate view with the Issues and Payload sections (switch with buttons) - everything in detail at a glance. Position and size are saved, the window follows the light/dark theme.
+ANALYSIS WINDOW (narrow 'Analysis' button below the Start/FB/Info buttons; also via clicking a Windows notification): a large separate view with the Issues, Payload and Box events sections (switch with buttons) - everything in detail at a glance. Position and size are saved, the window follows the light/dark theme.
 Issues = collected errors and warnings (newest first), coloured by severity. Right-click an issue shows details (device, facts, related connections, log excerpt), filters the device, opens its profile, jumps to the log or copies the message. The issues export saves all messages as an HTML file in the computer subfolder; entries are never deleted automatically, the search box filters by text, type or time. Unusual packets are reported too: ICMP unreachable/redirect/time exceeded and DNS errors (e.g. NXDOMAIN). DoH/DoT hints show encrypted DNS at an external provider - once per device and target. MAC changes on the same IP, port scans (many ports in 10 seconds), SYN without SYN-ACK, RST without connection, HTTP 5xx errors and a second DHCP server are reported as well. With 'Notify' enabled in the header, every new issue also appears as a Windows notification near the clock - even when minimized; clicking the message opens the analysis window on the Issues tab.
+Box events = messages from the box log (UI #/log), read via data.lua?page=log with the existing session and refreshed about once a minute - with search and HTML export.
 
 TRAFFIC OVER TIME
 The chart at the top left shows traffic of the last two minutes (2-second intervals) as an area; start and end times are at the bottom, the peak at the top right.",
@@ -6049,6 +6211,16 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             QueueArp(all);
             QueueDns(all);
             if (geoEnabled) QueueGeo(all);
+            // FB-Ereignisse etwa einmal pro Minute neu lesen (mit aktiver Sitzung)
+            if (!string.IsNullOrEmpty(currentSid) && !connecting &&
+                DateTime.Now.Subtract(lastBoxEventsFetch).TotalSeconds > 60)
+            {
+                lastBoxEventsFetch = DateTime.Now;
+                string b = txtBox.Text.Trim().TrimEnd('/'), s = currentSid;
+                Thread bt = new Thread(new ThreadStart(delegate { LoadBoxEvents(b, s); }));
+                bt.IsBackground = true;
+                bt.Start();
+            }
             btnClearFilter.Text = flowFilter != null ? "Filter: " + LabelOf(flowFilter) + "  (klicken zum Aufheben)" : "Filter: alle";
             FillFlowGrid(flows);
             FillDeviceGrid(all);
@@ -6516,6 +6688,28 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                     Lang.T(term.Length > 0 ? "Keine passende Meldung" : "Keine Probleme erkannt",
                            term.Length > 0 ? "No matching message" : "No issues detected"));
             dgIssues.ResumeLayout();
+        }
+
+        private void FillBoxEventsGrid()
+        {
+            if (dgBoxEvents == null) return;
+            dgBoxEvents.SuspendLayout();
+            dgBoxEvents.Rows.Clear();
+            string term = boxEventSearch != null ? boxEventSearch.Text.Trim() : "";
+            int shown = 0;
+            foreach (string[] ev in boxEvents)
+            {
+                if (term.Length > 0 && (ev[0] + " " + ev[1] + " " + ev[2]).IndexOf(term, StringComparison.OrdinalIgnoreCase) < 0)
+                    continue;
+                int row = dgBoxEvents.Rows.Add(ev[0], ev[1], ev[2]);
+                dgBoxEvents.Rows[row].Tag = ev;
+                shown++;
+            }
+            if (shown == 0)
+                dgBoxEvents.Rows.Add("-", "-", Lang.T(
+                    term.Length > 0 ? "Keine passenden FB-Ereignisse" : "Keine FB-Ereignisse gelesen - nach dem Verbinden verfügbar",
+                    term.Length > 0 ? "No matching box events" : "No box events read - available after connecting"));
+            dgBoxEvents.ResumeLayout();
         }
 
         private void AppendLog(string line)
