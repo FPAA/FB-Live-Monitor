@@ -5194,12 +5194,12 @@ namespace FbMonitorNative
                     string sid = Login(box, user, pw);
                     string boxIp; long wanUptime; int boxActive;
                     ReadBoxWanInfo(box, sid, user, pw, out boxIp, out wanUptime, out boxActive);
-                    Thread trit = new Thread(new ThreadStart(delegate { LoadTr064Info(box, sid, user, pw); }));
-                    trit.IsBackground = true; trit.Start();
                     LoadDeviceNames(box, sid);
                     LoadBoxUptime(box, sid);
                     string[] ifaces = DetectInterfaces(box, sid);
                     LoadBoxEvents(box, sid);
+                    Thread trit = new Thread(new ThreadStart(delegate { LoadTr064Info(box, sid, user, pw); }));
+                    trit.IsBackground = true; trit.Start();
                     BeginInvoke(new Action(delegate { StartCaptureReady(box, sid, ifaces, boxIp); }));
                 }
                 catch (Exception ex)
@@ -6203,21 +6203,27 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             string sidAuth = "AVM-SID " + sid;
             string basic = "Basic " + Convert.ToBase64String(
                 Encoding.GetEncoding("ISO-8859-1").GetBytes(user + ":" + password));
-            ip = SoapValue(box, sidAuth, basic, "GetExternalIPAddress", "NewExternalIPAddress", null, "WANIPConnection:1", "wanipconn1");
-            string up = SoapValue(box, sidAuth, basic, "GetStatusInfo", "NewUptime", null, "WANIPConnection:1", "wanipconn1");
+            string urn = "urn:dslforum-org:service:WANIPConnection:1";
+            Dictionary<string, string> wan = SoapAll(box, sidAuth, basic, "GetInfo", null, urn, "wanipconnection1", false);
+            string val;
+            wan.TryGetValue("NewExternalIPAddress", out val);
+            ip = val;
+            string up;
+            wan.TryGetValue("NewUptime", out up);
             uptime = 0;
             if (long.TryParse(up, out uptime) && uptime > 0)
                 boxOnlineSince = DateTime.Now.AddSeconds(-uptime);
 
             // Hosts1: NewHostNumberOfEntries + NewActive pro Geraet
-            string n = SoapValue(box, sidAuth, basic, "GetHostNumberOfEntries", "NewHostNumberOfEntries", null, "Hosts:1", "hosts");
+            string n = SoapValue(box, sidAuth, basic, "GetHostNumberOfEntries", "NewHostNumberOfEntries", null,
+                "urn:dslforum-org:service:Hosts:1", "hosts");
             int count;
             active = 0;
             if (int.TryParse(n, out count))
                 for (int i = 0; i < count && i < 200; i++)
                 {
                     string a = SoapValue(box, sidAuth, basic, "GetGenericHostEntry", "NewActive",
-                        "<NewIndex>" + i + "</NewIndex>", "Hosts:1", "hosts");
+                        "<NewIndex>" + i + "</NewIndex>", "urn:dslforum-org:service:Hosts:1", "hosts");
                     if (a == "1") active++;
                 }
             if (active > 0) boxActiveCount = active;
@@ -6240,11 +6246,13 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             Uri u;
             try { u = new Uri(box); }
             catch { return res; }
+            string urn = service.StartsWith("urn:", StringComparison.OrdinalIgnoreCase)
+                ? service : "urn:schemas-upnp-org:service:" + service;
             string url = u.Scheme + "://" + u.Host + ":49000/upnp/control/" + control;
             string soap = "<?xml version=\"1.0\" encoding=\"utf-8\"?>" +
                 "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" " +
                 "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">" +
-                "<s:Body><u:" + action + " xmlns:u=\"urn:schemas-upnp-org:service:" + service + "\">" +
+                "<s:Body><u:" + action + " xmlns:u=\"" + urn + "\">" +
                 (argument ?? "") + "</u:" + action + "></s:Body></s:Envelope>";
             byte[] body = Encoding.UTF8.GetBytes(soap);
             foreach (string auth in new string[] { sidAuth, basic })
@@ -6256,7 +6264,7 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                     r.Method = "POST";
                     r.Timeout = 4000; r.ReadWriteTimeout = 4000; r.Proxy = null;
                     r.ContentType = "text/xml; charset=\"utf-8\"";
-                    r.Headers["SOAPACTION"] = "\"urn:schemas-upnp-org:service:" + service + "#" + action + "\"";
+                    r.Headers["SOAPACTION"] = "\"" + urn + "#" + action + "\"";
                     r.Headers["Authorization"] = auth;
                     r.ContentLength = body.Length;
                     using (Stream st = r.GetRequestStream()) st.Write(body, 0, body.Length);
@@ -6298,23 +6306,27 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                     rows.Add(new string[] { area, name, kv.Value });
                 }
             };
-            get("WAN", "WANIPConnection:1", "wanipconn1", "GetExternalIPAddress");
-            get("WAN", "WANIPConnection:1", "wanipconn1", "GetStatusInfo");
-            get("WAN", "WANIPConnection:1", "wanipconn1", "GetConnectionTypeInfo");
-            get("WAN", "WANIPConnection:1", "wanipconn1", "GetNATRSIPStatus");
-            get("Traffic", "WANCommonInterfaceConfig:1", "wancommonifc1", "GetCommonLinkProperties");
-            get("Traffic", "WANCommonInterfaceConfig:1", "wancommonifc1", "GetTotalBytesReceived");
-            get("Traffic", "WANCommonInterfaceConfig:1", "wancommonifc1", "GetTotalBytesSent");
-            get("Traffic", "WANCommonInterfaceConfig:1", "wancommonifc1", "GetTotalPacketsReceived");
-            get("Traffic", "WANCommonInterfaceConfig:1", "wancommonifc1", "GetTotalPacketsSent");
-            get("Gerät", "DeviceInfo:1", "devinfo1", "GetDeviceInformation");
-            get("Zeit", "Time:1", "time1", "GetTimeInfo");
-            get("Heimnetz", "Hosts:1", "hosts", "GetHostNumberOfEntries");
-            get("WLAN", "WLANConfiguration:1", "wlan1", "GetInfo");
+            get("WAN", "urn:dslforum-org:service:WANIPConnection:1", "wanipconnection1", "GetInfo");
+            get("Traffic", "urn:dslforum-org:service:WANCommonInterfaceConfig:1", "wancommonifconfig1", "GetCommonLinkProperties");
+            get("Traffic", "urn:dslforum-org:service:WANCommonInterfaceConfig:1", "wancommonifconfig1", "GetTotalBytesReceived");
+            get("Traffic", "urn:dslforum-org:service:WANCommonInterfaceConfig:1", "wancommonifconfig1", "GetTotalBytesSent");
+            get("Traffic", "urn:dslforum-org:service:WANCommonInterfaceConfig:1", "wancommonifconfig1", "GetTotalPacketsReceived");
+            get("Traffic", "urn:dslforum-org:service:WANCommonInterfaceConfig:1", "wancommonifconfig1", "GetTotalPacketsSent");
+            get("Gerät", "urn:dslforum-org:service:DeviceInfo:1", "deviceinfo", "GetInfo");
+            get("Zeit", "urn:dslforum-org:service:Time:1", "time", "GetInfo");
+            get("Heimnetz", "urn:dslforum-org:service:Hosts:1", "hosts", "GetHostNumberOfEntries");
+            get("WLAN", "urn:dslforum-org:service:WLANConfiguration:1", "wlanconfig1", "GetInfo");
             BeginInvoke(new Action(delegate
             {
                 tr064Rows.Clear();
                 tr064Rows.AddRange(rows);
+                if (!string.IsNullOrEmpty(boxUptimeValue))
+                    tr064Rows.Add(new string[] { "Box", Lang.T("Gesamtlaufzeit", "Total uptime"), boxUptimeValue });
+                if (!string.IsNullOrEmpty(publicIp))
+                    tr064Rows.Add(new string[] { "Box", Lang.T("WAN-IP", "WAN IP"), publicIp });
+                if (boxOnlineSince != DateTime.MinValue)
+                    tr064Rows.Add(new string[] { "Box", Lang.T("Online seit", "Online since"),
+                        boxOnlineSince.ToString("dd.MM.yyyy HH:mm", De) });
                 FillTr064Grid();
             }));
         }
