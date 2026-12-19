@@ -6275,10 +6275,11 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                 (argument ?? "") + "</u:" + action + "></s:Body></s:Envelope>";
             byte[] body = Encoding.UTF8.GetBytes(soap);
             string sidOnly = sidAuth.StartsWith("AVM-SID ") ? sidAuth.Substring(8) : "";
-            foreach (string auth in new string[] { sidAuth, basic, "COOKIE" })
+            // Hosts:1 antwortet nur OHNE Authorization - daher zuerst anonym probieren
+            foreach (string auth in new string[] { "", sidAuth, basic, "COOKIE" })
             {
                 if (auth == "COOKIE" && sidOnly.Length == 0) continue;
-                if (string.IsNullOrEmpty(auth) || auth.EndsWith(" ")) continue;
+                if (auth.EndsWith(" ")) continue;
                 try
                 {
                     string reqUrl = url + (auth == "COOKIE" ? "?sid=" + Uri.EscapeDataString(sidOnly) : "");
@@ -6288,7 +6289,7 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                     r.ContentType = "text/xml; charset=\"utf-8\"";
                     r.Headers["SOAPACTION"] = "\"" + urn + "#" + action + "\"";
                     if (auth == "COOKIE") r.Headers["Cookie"] = "sid=" + sidOnly;
-                    else r.Headers["Authorization"] = auth;
+                    else if (auth.Length > 0) r.Headers["Authorization"] = auth;
                     r.ContentLength = body.Length;
                     using (Stream st = r.GetRequestStream()) st.Write(body, 0, body.Length);
                     using (HttpWebResponse resp = (HttpWebResponse)r.GetResponse())
