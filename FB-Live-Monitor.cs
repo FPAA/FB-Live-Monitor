@@ -2830,7 +2830,11 @@ namespace FbMonitorNative
         private TextBox payloadDetail;
         private TextBox payloadSearch;
         private TextBox issueSearch;
-        private Label issuesExportPath, payloadExportPath, eventsExportPath;
+        private Label issuesExportPath, payloadExportPath, eventsExportPath, tr064ExportPath;
+        private Panel tr064Tab;
+        private DataGridView dgTr064;
+        private TextBox tr064Search, tr064Detail;
+        private readonly List<string[]> tr064Rows = new List<string[]>();
         private string selectedPayloadKey;
         private bool payloadSyncing;
         private Button btnClearFilter;
@@ -3809,6 +3813,64 @@ namespace FbMonitorNative
             boxEventsTab.Controls.Add(boxPanel);
             SetTip(filterTip, boxEventsTab, "Ereignisse der FRITZBox (aus dem Box-Log) - mit Suche und HTML-Export.",
                                           "FRITZBox events (from the box log) - with search and HTML export.");
+            // TR-064: alle auslesbaren Box-Informationen gesammelt
+            tr064Tab = new Panel { BackColor = Theme.Card, ForeColor = Theme.TextColor };
+            dgTr064 = MakeGrid("Bereich", "Name", "Wert");
+            SetHeader(dgTr064, 0, "Bereich", "Area");
+            SetHeader(dgTr064, 1, "Name", "Name");
+            SetHeader(dgTr064, 2, "Wert", "Value");
+            dgTr064.Columns[0].FillWeight = 45;
+            dgTr064.Columns[1].FillWeight = 80;
+            dgTr064.Columns[2].FillWeight = 150;
+            dgTr064.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+            dgTr064.MultiSelect = false;
+            dgTr064.Font = new Font("Segoe UI", 10);
+            tr064Detail = new TextBox
+            {
+                Multiline = true, ReadOnly = true, Dock = DockStyle.Bottom, Height = 140,
+                BackColor = Theme.Input, ForeColor = Theme.TextColor,
+                Font = new Font("Consolas", 9), ScrollBars = ScrollBars.Both, WordWrap = false
+            };
+            SetText(tr064Detail, "Zeile auswählen, um den vollständigen Wert zu sehen.", "Select a row to see the full value.");
+            dgTr064.SelectionChanged += delegate
+            {
+                if (dgTr064.CurrentRow == null || !(dgTr064.CurrentRow.Tag is string[])) return;
+                string[] v = (string[])dgTr064.CurrentRow.Tag;
+                tr064Detail.Text = v[0] + " · " + v[1] + Environment.NewLine + Environment.NewLine + v[2];
+            };
+            Panel tpanel = new Panel { Dock = DockStyle.Fill };
+            tpanel.Controls.Add(dgTr064);
+            tpanel.Controls.Add(tr064Detail);
+            FlowLayoutPanel ttools = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Top, Height = 30, WrapContents = false, BackColor = Theme.Card,
+                Padding = new Padding(2, 3, 2, 2), Margin = Padding.Empty
+            };
+            Label tlabel = new Label { Text = Lang.T("Suche:", "Search:"), Width = 52, Height = 23,
+                ForeColor = Theme.Muted, Font = new Font("Segoe UI", 9), TextAlign = ContentAlignment.MiddleLeft,
+                Margin = new Padding(2, 3, 2, 1) };
+            SetText(tlabel, "Suche:", "Search:");
+            tr064Search = new TextBox { Width = 160, BackColor = Theme.Input, ForeColor = Theme.TextColor,
+                Font = new Font("Segoe UI", 9), BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(2, 1, 2, 1) };
+            tr064Search.TextChanged += delegate { FillTr064Grid(); };
+            SetTip(filterTip, tr064Search, "TR-064-Werte durchsuchen", "Search TR-064 values");
+            Button texport = new Button { FlatStyle = FlatStyle.Flat, Height = 24, Width = 130,
+                BackColor = Theme.Btn, ForeColor = Theme.TextColor, Margin = new Padding(6, 1, 2, 1) };
+            SetText(texport, "TR-064-Export", "TR-064 export");
+            texport.Click += delegate { ExportTr064Html(); };
+            ttools.Controls.Add(tlabel);
+            ttools.Controls.Add(tr064Search);
+            ttools.Controls.Add(texport);
+            tpanel.Controls.Add(ttools);
+            tpanel.Controls.SetChildIndex(ttools, 1);
+            tr064ExportPath = new Label { Text = "", Dock = DockStyle.Top, Height = 20, ForeColor = Theme.Muted,
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold), TextAlign = ContentAlignment.MiddleLeft,
+                Padding = new Padding(6, 0, 0, 0), Tag = "muted" };
+            tpanel.Controls.Add(tr064ExportPath);
+            tpanel.Controls.SetChildIndex(tr064ExportPath, 1);
+            tr064Tab.Controls.Add(tpanel);
+            SetTip(filterTip, tr064Tab, "Alle auslesbaren TR-064-Werte der FRITZBox - mit Suche und HTML-Export.",
+                                       "All readable TR-064 values of the FRITZBox - with search and HTML export.");
             // Probleme und Payload leben jetzt im Analysen-Fenster (schmaler Button unten rechts in der Kopfzeile)
             Panel tpPayload = new Panel { BackColor = Theme.Card, ForeColor = Theme.TextColor };
             SetText(tpPayload, "Payload", "Payload");
@@ -3945,15 +4007,17 @@ namespace FbMonitorNative
             if (issuesTab != null) { issuesTab.Dock = DockStyle.Fill; pages.Controls.Add(issuesTab); }
             if (analysePayloadTab != null) { analysePayloadTab.Dock = DockStyle.Fill; pages.Controls.Add(analysePayloadTab); }
             if (boxEventsTab != null) { boxEventsTab.Dock = DockStyle.Fill; pages.Controls.Add(boxEventsTab); }
+            if (tr064Tab != null) { tr064Tab.Dock = DockStyle.Fill; pages.Controls.Add(tr064Tab); }
             Panel nav = new Panel { Dock = DockStyle.Top, Height = 36, BackColor = Theme.Bg };
-            analyseNav = new Button[3];
-            string[] navDe = { "Probleme", "Payload", "FB-Ereignisse" }, navEn = { "Issues", "Payload", "Box events" };
+            analyseNav = new Button[4];
+            string[] navDe = { "Probleme", "Payload", "FB-Ereignisse", "TR-064" },
+                     navEn = { "Issues", "Payload", "Box events", "TR-064" };
             for (int i = 0; i < analyseNav.Length; i++)
             {
                 Button nb = new Button
                 {
                     Text = Lang.T(navDe[i], navEn[i]), FlatStyle = FlatStyle.Flat,
-                    Width = 150, Height = 30, Location = new Point(6 + i * 156, 2),
+                    Width = 130, Height = 30, Location = new Point(6 + i * 136, 2),
                     BackColor = Theme.Btn, ForeColor = Theme.TextColor,
                     Font = new Font("Segoe UI", 9, FontStyle.Bold)
                 };
@@ -3970,7 +4034,7 @@ namespace FbMonitorNative
             f.Load += delegate
             {
                 Theme.ApplyWindow(f);
-                Theme.ApplyScroll(dgIssues, issueDetail, dgPayload, payloadDetail, dgBoxEvents, boxEventDetail);
+                Theme.ApplyScroll(dgIssues, issueDetail, dgPayload, payloadDetail, dgBoxEvents, boxEventDetail, dgTr064, tr064Detail);
             };
             f.ResizeEnd += delegate
             {
@@ -3991,6 +4055,7 @@ namespace FbMonitorNative
             if (issuesTab != null) issuesTab.Visible = idx == 0;
             if (analysePayloadTab != null) analysePayloadTab.Visible = idx == 1;
             if (boxEventsTab != null) boxEventsTab.Visible = idx == 2;
+            if (tr064Tab != null) tr064Tab.Visible = idx == 3;
             if (analyseNav != null)
                 for (int i = 0; i < analyseNav.Length; i++)
                 {
@@ -4008,6 +4073,7 @@ namespace FbMonitorNative
             analyseForm.Activate();
             UiTick(this, EventArgs.Empty);   // sofort frisch fuellen
             FillBoxEventsGrid();
+            FillTr064Grid();
         }
 
         [System.Runtime.InteropServices.DllImport("iphlpapi.dll")]
@@ -4057,7 +4123,7 @@ namespace FbMonitorNative
                 Theme.ApplyWindow(analyseForm);
                 ShowAnalysePage(analysePage);
                 if (analysePages != null) analysePages.BackColor = Theme.Bg;
-                Theme.ApplyScroll(dgIssues, issueDetail, dgPayload, payloadDetail, dgBoxEvents, boxEventDetail);
+                Theme.ApplyScroll(dgIssues, issueDetail, dgPayload, payloadDetail, dgBoxEvents, boxEventDetail, dgTr064, tr064Detail);
                 analyseForm.Invalidate(true);
             }
         }
@@ -4306,6 +4372,45 @@ namespace FbMonitorNative
                 File.WriteAllText(path, h.ToString(), Encoding.UTF8);
                 if (eventsExportPath != null) eventsExportPath.Text = path;
                 Status(Lang.T("Ereignis-Export gespeichert: ", "Events export saved: ") + path);
+            }
+            catch (Exception ex) { Status(Lang.T("Export fehlgeschlagen: ", "Export failed: ") + ex.Message); }
+        }
+
+        // TR-064-Werte als HTML (hell/dunkel)
+        private void ExportTr064Html()
+        {
+            try
+            {
+                string dir = Path.GetDirectoryName(settingsPath);
+                string path = Path.Combine(dir, "tr064_" + DateTime.Now.ToString("yyyyMMdd_HHmmss", De) + ".html");
+                StringBuilder h = new StringBuilder();
+                string bg = Theme.Light ? "#f5f7fa" : "#0b1524";
+                string fg = Theme.Light ? "#1e293b" : "#e8f0fc";
+                string border = Theme.Light ? "#cbd5e1" : "#26405c";
+                string thBg = Theme.Light ? "#e7edf4" : "#16283f";
+                h.AppendLine("<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\">");
+                h.AppendLine("<title>FBLM - TR-064</title>");
+                h.AppendLine("<style>body{font-family:'Segoe UI',Arial;background:" + bg + ";color:" + fg + ";margin:20px}" +
+                    "table{border-collapse:collapse;width:100%}th,td{border:1px solid " + border +
+                    ";padding:5px;text-align:left;vertical-align:top}th{background:" + thBg +
+                    "}pre{white-space:pre-wrap;word-break:break-word;margin:0;font-family:Consolas,monospace;font-size:12px}" +
+                    "</style></head><body>");
+                h.AppendLine("<h2>FBLM - TR-064</h2><p>" +
+                    WebUtility.HtmlEncode(DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss", De) + " · " +
+                    tr064Rows.Count + " " + Lang.T("Werte", "values")) + "</p><table><tr>");
+                h.Append("<th>").Append(Lang.T("Bereich", "Area")).Append("</th><th>")
+                 .Append(Lang.T("Name", "Name")).Append("</th><th>")
+                 .Append(Lang.T("Wert", "Value")).Append("</th></tr>");
+                foreach (string[] r in tr064Rows)
+                {
+                    h.Append("<tr><td>").Append(WebUtility.HtmlEncode(r[0])).Append("</td><td>")
+                     .Append(WebUtility.HtmlEncode(r[1])).Append("</td><td><pre>")
+                     .Append(WebUtility.HtmlEncode(r[2])).Append("</pre></td></tr>");
+                }
+                h.AppendLine("</table></body></html>");
+                File.WriteAllText(path, h.ToString(), Encoding.UTF8);
+                if (tr064ExportPath != null) tr064ExportPath.Text = path;
+                Status(Lang.T("TR-064-Export gespeichert: ", "TR-064 export saved: ") + path);
             }
             catch (Exception ex) { Status(Lang.T("Export fehlgeschlagen: ", "Export failed: ") + ex.Message); }
         }
@@ -5089,6 +5194,8 @@ namespace FbMonitorNative
                     string sid = Login(box, user, pw);
                     string boxIp; long wanUptime; int boxActive;
                     ReadBoxWanInfo(box, sid, user, pw, out boxIp, out wanUptime, out boxActive);
+                    Thread trit = new Thread(new ThreadStart(delegate { LoadTr064Info(box, sid, user, pw); }));
+                    trit.IsBackground = true; trit.Start();
                     LoadDeviceNames(box, sid);
                     LoadBoxUptime(box, sid);
                     string[] ifaces = DetectInterfaces(box, sid);
@@ -5431,7 +5538,7 @@ namespace FbMonitorNative
                 profileForm.RefreshData();
             }
             profileForm.Text = LabelOf(ip);
-            if (!profileForm.Visible) profileForm.Show(this);
+            if (!profileForm.Visible) profileForm.Show();   // ohne Owner: darf auch hinter das Hauptfenster
             if (profileForm.WindowState == FormWindowState.Minimized) profileForm.WindowState = FormWindowState.Normal;
             profileForm.Activate();
         }
@@ -5844,7 +5951,7 @@ UNTEN LINKS
 Pro Gerät = jedes Gerät mit Hersteller und Paketanzahl. Spaltenbreiten können mit der Maus angepasst werden; der System-Hinweis steht im Geräteprofil. «Zufalls-MAC» kennzeichnet Geräte im Privatsphäre-Modus. Doppelklick öffnet das Geräteprofil. Log = Ereignisse und Fehler.
 GERÄTEPROFIL (Doppelklick auf ein Gerät in Verbindungen oder Pro Gerät)
 Zeigt live: Name, IP, MAC, Hersteller, vermutetes System, Status (aktiv/Leerlauf/inaktiv), erster und letzter Kontakt, Pakete, Volumen, aktuelle Rate, Inhalte-Kategorien, erkannte Dienste (mDNS/SSDP) und genutzte DNS-Server. Zusätzlich: HTTP-User-Agent und Statuscodes, HTTP-Server-Header von Geräten im Netz, TCP-Kennzahlen (SYN/SYN-ACK/RST/SYN erneut/ohne Antwort), TLS-JA3-Fingerprint mit TLS-Version/ALPN/GREASE, DHCP-Lease mit Router/DNS/Domäne/Client-ID sowie Broadcast-/Multicast-Last (auch mDNS/SSDP-Pakete). Darunter stehen alle Ziele (nicht nur die größten) mit aufgelöstem Namen bzw. Domain, Ziel-IP, Kategorie, Protokoll, Upload, Download, Paketanzahl, Land (Flagge) und letztem Kontakt — sortierbar und per Spaltenzug breitenverstellbar. über der Zieltabelle zeigt ein kleines Chart den Aktivitätsverlauf des Geräts (2-Sekunden-Fenster); darunter stehen die Verbindungsziele mit Anzahl und Protokollfarben wie im Hauptfenster. Rechtsklick auf ein Ziel öffnet ein Menü: die IP im Standardbrowser suchen (Standard: DuckDuckGo, Suchdienst in der INI unter [Search] einstellbar), `http://IP` öffnen oder die IP kopieren. Fensterposition und -größe werden gespeichert; das Profil folgt dem hellen/dunklen Design.
-ANALYSEN-FENSTER (schmaler Button „Analysen“ unter den Buttons Start/FB/Info; auch per Klick auf eine Windows-Benachrichtigung): eigene große Ansicht mit den Bereichen Probleme, Payload und FB-Ereignisse (umschaltbar per Button) — alles ausführlich auf einem Blick. Position und Größe werden gespeichert; beide Zusatzfenster öffnen standardmäßig maximiert und folgen dem hellen/dunklen Design.
+ANALYSEN-FENSTER (schmaler Button „Analysen“ unter den Buttons Start/FB/Info; auch per Klick auf eine Windows-Benachrichtigung): eigene große Ansicht mit den Bereichen Probleme, Payload, FB-Ereignisse und TR-064 (umschaltbar per Button) — alles ausführlich auf einem Blick. Position und Größe werden gespeichert; beide Zusatzfenster öffnen standardmäßig maximiert und folgen dem hellen/dunklen Design.
 Probleme = gesammelte Fehler und Warnungen (neueste zuerst), farblich nach Schwere. Rechtsklick auf eine Meldung zeigt Details (Gerät, Fakten, passende Verbindungen, Log-Auszug), filtert das Gerät, öffnet sein Profil, springt ins Log oder kopiert die Meldung. Der Probleme-Export speichert alle Meldungen als HTML-Datei im Rechner-Unterordner; Einträge werden nicht automatisch gelöscht, das Suchfeld filtert nach Text, Art oder Uhrzeit. Auch auffällige Pakete werden gemeldet: ICMP nicht erreichbar/Redirect/Zeitüberschreitung sowie DNS-Fehler (z. B. NXDOMAIN). DoH-/DoT-Hinweise zeigen, wenn ein Gerät verschlüsseltes DNS an einen externen Anbieter richtet — je Gerät und Ziel nur einmal. Ein MAC-Wechsel bei derselben IP (etwa durch Zufalls-MAC) wird ebenfalls als Hinweis gemeldet. Weitere Hinweise: Portscan (viele Ports in 10 Sekunden), SYN ohne SYN-ACK, RST ohne Verbindung, HTTP-5xx-Fehler und ein zweiter DHCP-Server im Netz. Ist oben 'Melden' aktiviert, erscheint jedes neue Problem zusätzlich als Windows-Benachrichtigung neben der Uhr — auch bei minimiertem Fenster; ein Klick auf die Meldung öffnet das Analysen-Fenster mit der Register Probleme.
 FB-Ereignisse = Meldungen aus dem Box-Log (Oberfläche #/log), gelesen über data.lua?page=log mit der bestehenden Sitzung, etwa einmal pro Minute aktualisiert — mit Suche und HTML-Export.
 
@@ -5961,7 +6068,7 @@ BOTTOM LEFT
 Per device = each device with vendor and packet count. Column widths are adjustable; the system hint is in the device profile. «Random MAC» marks privacy mode. Double-click opens the device profile. Log = events and errors.
 DEVICE PROFILE (double-click a device in Connections or Per device)
 Shows live: name, IP, MAC, vendor, suspected system, status, first and last contact, packets, volume, current rate, content categories, detected services and DNS servers. Also HTTP user agent/status codes, HTTP server headers of devices in the network, TCP counters (SYN/SYN-ACK/RST/retries/no reply), TLS JA3 fingerprint with version/ALPN/GREASE, DHCP lease with router/DNS/domain/client ID and broadcast/multicast load. Below are ALL destinations with resolved name/domain, IP, category, protocol, upload, download, packets, country (flag) and last contact - sortable and resizable. A small chart above the destination table shows the device activity over time (2-second intervals); below it the number of destinations and protocol colours as in the main window. Right-click a destination: search the IP in the default browser (DuckDuckGo by default, configurable under [Search] in the INI), open http://IP or copy the IP. Window position and size are saved; both extra windows open maximized by default and follow the light/dark theme.
-ANALYSIS WINDOW (narrow 'Analysis' button below the Start/FB/Info buttons; also via clicking a Windows notification): a large separate view with the Issues, Payload and Box events sections (switch with buttons) - everything in detail at a glance. Position and size are saved, the window follows the light/dark theme.
+ANALYSIS WINDOW (narrow 'Analysis' button below the Start/FB/Info buttons; also via clicking a Windows notification): a large separate view with the Issues, Payload, Box events and TR-064 sections (switch with buttons) - everything in detail at a glance. Position and size are saved, the window follows the light/dark theme.
 Issues = collected errors and warnings (newest first), coloured by severity. Right-click an issue shows details (device, facts, related connections, log excerpt), filters the device, opens its profile, jumps to the log or copies the message. The issues export saves all messages as an HTML file in the computer subfolder; entries are never deleted automatically, the search box filters by text, type or time. Unusual packets are reported too: ICMP unreachable/redirect/time exceeded and DNS errors (e.g. NXDOMAIN). DoH/DoT hints show encrypted DNS at an external provider - once per device and target. MAC changes on the same IP, port scans (many ports in 10 seconds), SYN without SYN-ACK, RST without connection, HTTP 5xx errors and a second DHCP server are reported as well. With 'Notify' enabled in the header, every new issue also appears as a Windows notification near the clock - even when minimized; clicking the message opens the analysis window on the Issues tab.
 Box events = messages from the box log (UI #/log), read via data.lua?page=log with the existing session and refreshed about once a minute - with search and HTML export.
 
@@ -6085,8 +6192,6 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             if (boxOnlineSince != DateTime.MinValue)
                 t.Append(" | ").Append(Lang.T("Online seit", "Online since")).Append(' ')
                  .Append(boxOnlineSince.ToString("dd.MM.yyyy HH:mm", De));
-            t.Append(" | ").Append(Lang.T("Gesamtlaufzeit", "Total uptime")).Append(": ")
-             .Append(string.IsNullOrEmpty(boxUptimeValue) ? "-" : boxUptimeValue);
             t.Append(" | FBLM");
             Text = t.ToString();
         }
@@ -6122,9 +6227,19 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
         private string SoapValue(string box, string sidAuth, string basic, string action, string tag,
                                  string argument, string service, string control)
         {
+            Dictionary<string, string> vals = SoapAll(box, sidAuth, basic, action, argument, service, control, true);
+            string v;
+            return vals.TryGetValue(tag, out v) ? v : null;
+        }
+
+        // Alle Felder einer SOAP-Antwort: ein Aufruf liefert viele Werte
+        private Dictionary<string, string> SoapAll(string box, string sidAuth, string basic, string action,
+                                                   string argument, string service, string control, bool logFailure)
+        {
+            Dictionary<string, string> res = new Dictionary<string, string>();
             Uri u;
             try { u = new Uri(box); }
-            catch { return null; }
+            catch { return res; }
             string url = u.Scheme + "://" + u.Host + ":49000/upnp/control/" + control;
             string soap = "<?xml version=\"1.0\" encoding=\"utf-8\"?>" +
                 "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" " +
@@ -6139,7 +6254,7 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                 {
                     HttpWebRequest r = (HttpWebRequest)WebRequest.Create(url);
                     r.Method = "POST";
-                    r.Timeout = 5000; r.ReadWriteTimeout = 5000; r.Proxy = null;
+                    r.Timeout = 4000; r.ReadWriteTimeout = 4000; r.Proxy = null;
                     r.ContentType = "text/xml; charset=\"utf-8\"";
                     r.Headers["SOAPACTION"] = "\"urn:schemas-upnp-org:service:" + service + "#" + action + "\"";
                     r.Headers["Authorization"] = auth;
@@ -6148,14 +6263,60 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                     using (HttpWebResponse resp = (HttpWebResponse)r.GetResponse())
                     using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
                     {
-                        Match m = Regex.Match(sr.ReadToEnd(), "<" + tag + ">([^<]+)</" + tag + ">");
-                        if (m.Success) return m.Groups[1].Value.Trim();
+                        string xml = sr.ReadToEnd();
+                        foreach (Match m in Regex.Matches(xml,
+                            "<(?:[A-Za-z0-9]+:)?([A-Za-z0-9]+)>([^<]+)</(?:[A-Za-z0-9]+:)?\\1>"))
+                            if (!res.ContainsKey(m.Groups[1].Value))
+                                res[m.Groups[1].Value] = m.Groups[2].Value.Trim();
                     }
+                    if (res.Count > 0) return res;
                 }
                 catch { }
             }
-            Log("TR-064 " + action + " nicht lesbar");
-            return null;
+            if (logFailure) Log("TR-064 " + action + " nicht lesbar");
+            return res;
+        }
+
+        // Alle verfügbaren TR-064-Werte der Box sammeln (kein Passwort wird gespeichert)
+        private void LoadTr064Info(string box, string sid, string user, string password)
+        {
+            string sidAuth = "AVM-SID " + sid;
+            string basic = "Basic " + Convert.ToBase64String(
+                Encoding.GetEncoding("ISO-8859-1").GetBytes(user + ":" + password));
+            List<string[]> rows = new List<string[]>();
+            Action<string, string, string, string> get = delegate(string area, string service, string control, string action)
+            {
+                Dictionary<string, string> d = SoapAll(box, sidAuth, basic, action, null, service, control, false);
+                if (d.Count == 0)
+                {
+                    rows.Add(new string[] { area, action, Lang.T("nicht lesbar", "not readable") });
+                    return;
+                }
+                foreach (KeyValuePair<string, string> kv in d)
+                {
+                    string name = kv.Key.StartsWith("New") ? kv.Key.Substring(3) : kv.Key;
+                    rows.Add(new string[] { area, name, kv.Value });
+                }
+            };
+            get("WAN", "WANIPConnection:1", "wanipconn1", "GetExternalIPAddress");
+            get("WAN", "WANIPConnection:1", "wanipconn1", "GetStatusInfo");
+            get("WAN", "WANIPConnection:1", "wanipconn1", "GetConnectionTypeInfo");
+            get("WAN", "WANIPConnection:1", "wanipconn1", "GetNATRSIPStatus");
+            get("Traffic", "WANCommonInterfaceConfig:1", "wancommonifc1", "GetCommonLinkProperties");
+            get("Traffic", "WANCommonInterfaceConfig:1", "wancommonifc1", "GetTotalBytesReceived");
+            get("Traffic", "WANCommonInterfaceConfig:1", "wancommonifc1", "GetTotalBytesSent");
+            get("Traffic", "WANCommonInterfaceConfig:1", "wancommonifc1", "GetTotalPacketsReceived");
+            get("Traffic", "WANCommonInterfaceConfig:1", "wancommonifc1", "GetTotalPacketsSent");
+            get("Gerät", "DeviceInfo:1", "devinfo1", "GetDeviceInformation");
+            get("Zeit", "Time:1", "time1", "GetTimeInfo");
+            get("Heimnetz", "Hosts:1", "hosts", "GetHostNumberOfEntries");
+            get("WLAN", "WLANConfiguration:1", "wlan1", "GetInfo");
+            BeginInvoke(new Action(delegate
+            {
+                tr064Rows.Clear();
+                tr064Rows.AddRange(rows);
+                FillTr064Grid();
+            }));
         }
 
         // Nur echte oeffentliche IPv4 als "IP" im Titel zeigen (kein CGNAT/privat)
@@ -6282,10 +6443,14 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                 DateTime.Now.Subtract(lastBoxEventsFetch).TotalSeconds > 60)
             {
                 lastBoxEventsFetch = DateTime.Now;
-                string b = txtBox.Text.Trim().TrimEnd('/'), s = currentSid;
+                string b = txtBox.Text.Trim().TrimEnd('/'), s = currentSid,
+                       u = txtUser.Text.Trim(), pw = txtPw.Text;
                 Thread bt = new Thread(new ThreadStart(delegate { LoadBoxEvents(b, s); }));
                 bt.IsBackground = true;
                 bt.Start();
+                Thread trit = new Thread(new ThreadStart(delegate { LoadTr064Info(b, s, u, pw); }));
+                trit.IsBackground = true;
+                trit.Start();
             }
             btnClearFilter.Text = flowFilter != null ? "Filter: " + LabelOf(flowFilter) + "  (klicken zum Aufheben)" : "Filter: alle";
             FillFlowGrid(flows);
@@ -6776,6 +6941,28 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                     term.Length > 0 ? "Keine passenden FB-Ereignisse" : "Keine FB-Ereignisse gelesen - nach dem Verbinden verfügbar",
                     term.Length > 0 ? "No matching box events" : "No box events read - available after connecting"));
             dgBoxEvents.ResumeLayout();
+        }
+
+        private void FillTr064Grid()
+        {
+            if (dgTr064 == null) return;
+            dgTr064.SuspendLayout();
+            dgTr064.Rows.Clear();
+            string term = tr064Search != null ? tr064Search.Text.Trim() : "";
+            int shown = 0;
+            foreach (string[] r in tr064Rows)
+            {
+                if (term.Length > 0 && (r[0] + " " + r[1] + " " + r[2]).IndexOf(term, StringComparison.OrdinalIgnoreCase) < 0)
+                    continue;
+                int row = dgTr064.Rows.Add(r[0], r[1], r[2]);
+                dgTr064.Rows[row].Tag = r;
+                shown++;
+            }
+            if (shown == 0)
+                dgTr064.Rows.Add("-", "-", Lang.T(
+                    term.Length > 0 ? "Keine passenden TR-064-Werte" : "Keine TR-064-Werte gelesen - nach dem Verbinden verfügbar",
+                    term.Length > 0 ? "No matching TR-064 values" : "No TR-064 values read - available after connecting"));
+            dgTr064.ResumeLayout();
         }
 
         private void AppendLog(string line)
