@@ -6800,7 +6800,14 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                 int row = dgDevs.Rows.Add(a.Name, vend, os, a.Packets.ToString("N0", De));
                 if (ownIps.Contains(a.Ip))
                 {
-                    dgDevs.Rows[row].Cells[0].Value = a.Name + " · " + Lang.T("dieser Rechner", "this computer");
+                    string label = a.Name;
+                    int k = label.LastIndexOf('(');
+                    if (k > 0 && label.EndsWith(")"))
+                        label = label.Substring(0, k).TrimEnd() + " · " +
+                                Lang.T("dieser Rechner", "this computer") + " " + label.Substring(k);
+                    else
+                        label = Lang.T("Dieser Rechner", "This computer") + " (" + a.Ip + ")";
+                    dgDevs.Rows[row].Cells[0].Value = label;
                     Color bg = Theme.Light ? Color.FromArgb(219, 234, 254) : Color.FromArgb(30, 58, 95);
                     foreach (DataGridViewCell c in dgDevs.Rows[row].Cells)
                     {
