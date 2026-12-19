@@ -2822,6 +2822,7 @@ namespace FbMonitorNative
         private int heldIssues;
         private Panel issuesTab;               // Probleme-Seite im Analysen-Fenster
         private Form analyseForm;              // Extrafenster: Probleme + Payload
+        private Form captureForm;              // eingebettete Mitschnittseite der Box
         private Panel analysePages;            // Container fuer Probleme + Payload
         private Button[] analyseNav;
         private int analysePage;
@@ -3300,28 +3301,33 @@ namespace FbMonitorNative
             // FB: Mitschnitt-Seite der Box im Browser oeffnen (mit SID = schon angemeldet)
             Button btnFbWeb = new Button
             {
-                Text = "FB", Width = 44, Height = 26, FlatStyle = FlatStyle.Flat,
+                Text = "FB", Width = 88, Height = 26, FlatStyle = FlatStyle.Flat,
                 Margin = new Padding(6, 13, 0, 0), BackColor = Theme.Btn, ForeColor = Theme.TextColor
             };
             ToolTip fbTip = new ToolTip();
-            SetTip(fbTip, btnFbWeb, "Öffnet den Mitschnitt der Box (?lp=cap) im Standardbrowser. Bei aktiver Sitzung ist man dort bereits angemeldet (SID in der URL, nur lokal). Rechtsklick bietet capture.lua und die klassische Seite.",
-                                    "Opens the box's capture page (?lp=cap) in the default browser. With an active session you are already logged in there (SID in the URL, local only). Right-click offers capture.lua and the classic page.");
-            btnFbWeb.Click += delegate { OpenBoxCapture(0); };
+            SetTip(fbTip, btnFbWeb, "FB-Ereignisse, TR-064 und eingebettete Mitschnittseite der Box - extern öffnen als Backup.",
+                                    "Box events, TR-064 and embedded capture page - open externally as a backup.");
             ContextMenuStrip fbMenu = new ContextMenuStrip();
-            ToolStripMenuItem miFbCap = new ToolStripMenuItem(Lang.T("Mitschnitt  (?lp=cap)", "Capture  (?lp=cap)"));
-            ToolStripMenuItem miFbLua = new ToolStripMenuItem("capture.lua");
-            ToolStripMenuItem miFbClassic = new ToolStripMenuItem(Lang.T("Klassisch  (html/capture.html)", "Classic  (html/capture.html)"));
-            miFbCap.Click += delegate { OpenBoxCapture(0); };
-            miFbLua.Click += delegate { OpenBoxCapture(1); };
-            miFbClassic.Click += delegate { OpenBoxCapture(2); };
-            fbMenu.Items.Add(miFbCap);
-            fbMenu.Items.Add(miFbLua);
-            fbMenu.Items.Add(miFbClassic);
+            ToolStripMenuItem miFbEvents = new ToolStripMenuItem(Lang.T("FB-Ereignisse", "Box events"));
+            ToolStripMenuItem miFbTr = new ToolStripMenuItem("TR-064");
+            ToolStripMenuItem miFbEmbed = new ToolStripMenuItem(Lang.T("Mitschnitt eingebettet", "Embedded capture"));
+            ToolStripMenuItem miFbExternal = new ToolStripMenuItem(Lang.T("Extern öffnen (Backup)", "Open externally (backup)"));
+            miFbEvents.Click += delegate { OpenAnalyse(2); };
+            miFbTr.Click += delegate { OpenAnalyse(3); };
+            miFbEmbed.Click += delegate { ShowEmbeddedCapture(); };
+            miFbExternal.Click += delegate { OpenBoxCapture(0); };
+            fbMenu.Items.Add(miFbEvents);
+            fbMenu.Items.Add(miFbTr);
+            fbMenu.Items.Add(miFbEmbed);
+            fbMenu.Items.Add(new ToolStripSeparator());
+            fbMenu.Items.Add(miFbExternal);
             btnFbWeb.ContextMenuStrip = fbMenu;
+            btnFbWeb.Click += delegate { fbMenu.Show(btnFbWeb, new Point(0, btnFbWeb.Height)); };
             langActions.Add(delegate
             {
-                miFbCap.Text = Lang.T("Mitschnitt  (?lp=cap)", "Capture  (?lp=cap)");
-                miFbClassic.Text = Lang.T("Klassisch  (html/capture.html)", "Classic  (html/capture.html)");
+                miFbEvents.Text = Lang.T("FB-Ereignisse", "Box events");
+                miFbEmbed.Text = Lang.T("Mitschnitt eingebettet", "Embedded capture");
+                miFbExternal.Text = Lang.T("Extern öffnen (Backup)", "Open externally (backup)");
             });
             bar.Controls.Add(btnFbWeb);
             Button btnInfo = new Button
@@ -3336,12 +3342,12 @@ namespace FbMonitorNative
             bar.Controls.Remove(btnFbWeb);
             bar.Controls.Remove(btnInfo);
             btnStart.Location = new Point(6, 5);
-            btnFbWeb.Location = new Point(100, 5);
-            btnInfo.Location = new Point(154, 5);
+            btnInfo.Location = new Point(100, 5);
+            btnFbWeb.Location = new Point(100, 36);
             btnStart.Margin = btnFbWeb.Margin = btnInfo.Margin = Padding.Empty;
             Button btnAnalyse = new Button
             {
-                Text = "Analysen", Width = 196, Height = 22, Location = new Point(6, 36),
+                Text = "Analysen", Width = 88, Height = 26, Location = new Point(6, 36),
                 FlatStyle = FlatStyle.Flat, BackColor = Theme.Btn, ForeColor = Theme.TextColor,
                 Font = new Font("Segoe UI", 8.5f)
             };
@@ -5963,7 +5969,7 @@ Protokoll / Pakete / Volumen / Zuletzt / Land (Flagge) = Details.
 Erkennbare Dienste: DNS (mit DNS-Server), DoT (DNS over TLS, Port 853), DoH (DNS over HTTPS an dns.google/cloudflare-dns.com), mDNS (Dienste wie _airplay._tcp.local) und SSDP (UPnP-Geraetebeschreibungen).
 Unter dem Verbindungs-Fenster stehen der Protokoll-Balken, die Prozent-Verteilung und die Zeile DNS-Server im Einsatz (alle aktuell genutzten DNS-Server, bis zu vier angezeigt).
 
-• Klick auf ein Gerät filtert die Tabelle auf diesen Client. Klick auf dasselbe Gerät oder auf den Button Filter: alle hebt den Filter auf. Doppelklick öffnet das Geräteprofil. Der Button FB neben Start öffnet den Mitschnitt der Box im Browser — bei aktiver Sitzung angemeldet; Rechtsklick bietet die klassische Seite.
+• Klick auf ein Gerät filtert die Tabelle auf diesen Client. Klick auf dasselbe Gerät oder auf den Button Filter: alle hebt den Filter auf. Doppelklick öffnet das Geräteprofil. Oben stehen Start und Info, darunter Analysen und FB. Der FB-Button öffnet ein Menü: FB-Ereignisse, TR-064, eingebettete Mitschnittseite der Box — der Browser-Button Extern öffnen startet als Backup.
 • Das Suchfeld über der Tabelle durchsucht alle Verbindungen nach Name, Domain, IP oder Protokoll.
 • Klick auf einen Spaltenkopf sortiert; ein Pfeil zeigt die Richtung, nochmal klicken kehrt sie um. Sortierung und Scrollposition bleiben beim Aktualisieren erhalten.
 • HTML-Export speichert die Verbindungen und die Prozent-Verteilung als HTML-Datei im Rechner-Unterordner (nur lokal).
@@ -6081,7 +6087,7 @@ Protocol / Packets / Volume / Last / Country (flag) = details.
 Recognised services: DNS (with DNS server), DoT (port 853), DoH (dns.google/cloudflare-dns.com), mDNS (e.g. _airplay._tcp.local) and SSDP (UPnP device descriptions).
 Below the connections are the protocol bar, the percentage distribution and the line DNS servers in use (up to four servers).
 
-• Click a device to filter; click it again or use Filter: all to clear. Double-click opens the device profile. The FB button next to Start opens the box's capture page in the browser - already logged in with an active session; right-click offers the classic page.
+• Click a device to filter; click it again or use Filter: all to clear. Double-click opens the device profile. Start and Info are on top, Analysis and FB below. The FB button opens a menu: box events, TR-064, embedded capture page - Open externally starts the browser as a backup.
 • The search field above the table searches all connections by name, domain, IP or protocol.
 • Click a column header to sort; click again to reverse. Sorting and scroll position survive updates.
 • HTML export saves the connections and the percentage distribution as an HTML file in the computer subfolder (local only).
@@ -6489,7 +6495,7 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                 if (!profileNames.TryGetValue(pid ?? "", out pname)) pname = string.IsNullOrEmpty(pid) ? "-" : pid;
                 restrictions.Add(new string[] { "SPERREN", !string.IsNullOrEmpty(hname) ? hname : ipx,
                     (wan == "1" ? Lang.T("WAN erlaubt", "WAN allowed") : Lang.T("WAN gesperrt", "WAN blocked")) +
-                    " · " + Lang.T("Profil", "Profile") + " " + pname });
+                    " · " + Lang.T("Profil", "Profile") + " " + pname + " · " + ipx });
             }
             BeginInvoke(new Action(delegate
             {
@@ -6963,7 +6969,7 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
         }
 
         // Mitschnitt-Seite der Box im Browser: mit der aktiven SID ist man dort schon angemeldet
-        private void OpenBoxCapture(int mode)
+        private string BoxCaptureUrl(int mode)
         {
             string box = txtBox.Text.Trim().TrimEnd('/');
             if (box.Length == 0) box = "http://192.168.1.1";
@@ -6971,10 +6977,14 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                 !box.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) box = "http://" + box;
             string q = string.IsNullOrEmpty(currentSid) ? "" : "sid=" + Uri.EscapeDataString(currentSid);
             // /html/capture.html ist auf aktueller FRITZ!OS nur ein Shim auf /?lp=cap
-            string url;
-            if (mode == 0) url = box + "/?lp=cap" + (q.Length == 0 ? "" : "&" + q);
-            else if (mode == 1) url = box + "/capture.lua" + (q.Length == 0 ? "" : "?" + q);
-            else url = box + "/html/capture.html" + (q.Length == 0 ? "" : "?" + q);
+            if (mode == 0) return box + "/?lp=cap" + (q.Length == 0 ? "" : "&" + q);
+            if (mode == 1) return box + "/capture.lua" + (q.Length == 0 ? "" : "?" + q);
+            return box + "/html/capture.html" + (q.Length == 0 ? "" : "?" + q);
+        }
+
+        private void OpenBoxCapture(int mode)
+        {
+            string url = BoxCaptureUrl(mode);
             try
             {
                 System.Diagnostics.Process.Start(url);
@@ -6984,6 +6994,44 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             {
                 AddIssue("Fehler", Lang.T("Browser konnte nicht gestartet werden: ", "Could not start browser: ") + ex.Message);
             }
+        }
+
+        // Mitschnittseite der Box eingebettet - mit externem Browser als Backup
+        private void ShowEmbeddedCapture()
+        {
+            if (captureForm != null && !captureForm.IsDisposed)
+            {
+                captureForm.BringToFront();
+                return;
+            }
+            Form f = new Form();
+            captureForm = f;
+            f.Text = Lang.T("FRITZBox Mitschnitt", "Box capture");
+            f.Icon = Icon;
+            f.BackColor = Theme.Bg;
+            f.ForeColor = Theme.TextColor;
+            f.StartPosition = FormStartPosition.CenterParent;
+            f.Size = new Size(1100, 720);
+            f.MinimumSize = new Size(700, 500);
+            Panel top = new Panel { Dock = DockStyle.Top, Height = 36, BackColor = Theme.Card };
+            Button bExt = new Button { Text = Lang.T("Extern öffnen (Backup)", "Open externally (backup)"),
+                Width = 190, Height = 26, Location = new Point(6, 5), FlatStyle = FlatStyle.Flat,
+                BackColor = Theme.Btn, ForeColor = Theme.TextColor };
+            bExt.Click += delegate { OpenBoxCapture(0); };
+            Button bReload = new Button { Text = Lang.T("Aktualisieren", "Refresh"),
+                Width = 100, Height = 26, Location = new Point(204, 5), FlatStyle = FlatStyle.Flat,
+                BackColor = Theme.Btn, ForeColor = Theme.TextColor };
+            WebBrowser wb = new WebBrowser { Dock = DockStyle.Fill, ScriptErrorsSuppressed = true };
+            bReload.Click += delegate { wb.Refresh(); };
+            top.Controls.Add(bExt);
+            top.Controls.Add(bReload);
+            f.Controls.Add(wb);
+            f.Controls.Add(top);
+            f.Load += delegate { Theme.ApplyWindow(f); };
+            f.FormClosing += delegate { captureForm = null; };
+            try { wb.Navigate(BoxCaptureUrl(0)); }
+            catch (Exception ex) { Status(Lang.T("Mitschnitt konnte nicht geladen werden: ", "Capture could not be loaded: ") + ex.Message); }
+            f.Show();
         }
 
         private string[] CurrentIssue()
@@ -7155,10 +7203,54 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             if (tr064View == null) return;
             string term = tr064Search != null ? tr064Search.Text.Trim() : "";
             StringBuilder outText = new StringBuilder();
+
+            // Geräteliste und Sperren nebeneinander - ganz oben
+            Dictionary<string, string[]> combined = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+            foreach (string[] r in tr064Rows)
+                if (r[0] == "GERAETELISTE") combined[r[1]] = new string[] { r[2], null };
+            foreach (string[] r in tr064Rows)
+            {
+                if (r[0] != "SPERREN") continue;
+                string[] target;
+                if (combined.TryGetValue(r[1], out target)) target[1] = r[2];
+                else
+                {
+                    string ip = FindIpInText(r[1]) ?? FindIpInText(r[2]);
+                    if (ip != null)
+                        foreach (KeyValuePair<string, string[]> kv in combined)
+                            if (FindIpInText(kv.Value[0]) == ip) { target = kv.Value; break; }
+                    if (target == null) { target = new string[] { "-", null }; combined[r[1]] = target; }
+                    target[1] = r[2];
+                }
+            }
+            List<string> keys = new List<string>(combined.Keys);
+            keys.Sort(StringComparer.OrdinalIgnoreCase);
+            bool top = false;
+            foreach (string k in keys)
+            {
+                string[] v = combined[k];
+                string line = k + " " + v[0] + " " + (v[1] ?? "");
+                if (term.Length > 0 && line.IndexOf(term, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                if (!top)
+                {
+                    outText.AppendLine(Lang.T("GERÄTE & SPERREN", "DEVICES & BLOCKS"));
+                    outText.AppendLine(new string('─', 100));
+                    outText.Append("  ").Append(Lang.T("Gerät", "Device").PadRight(38))
+                         .Append(Lang.T("Sperre", "Block")).AppendLine();
+                    top = true;
+                }
+                string left = k.Length > 36 ? k.Substring(0, 36) : k;
+                string right = v[1] ?? "-";
+                if (right.Length > 60) right = right.Substring(0, 60);
+                outText.Append("  ").Append(left.PadRight(38)).Append(right).AppendLine();
+            }
+
+            // übrige Abschnitte
             StringBuilder block = new StringBuilder();
             string area = null;
             foreach (string[] r in tr064Rows)
             {
+                if (r[0] == "GERAETELISTE" || r[0] == "SPERREN") continue;
                 if (term.Length > 0 && (r[0] + " " + r[1] + " " + r[2]).IndexOf(term, StringComparison.OrdinalIgnoreCase) < 0)
                     continue;
                 if (r[0] != area)
