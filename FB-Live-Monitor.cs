@@ -2835,6 +2835,8 @@ namespace FbMonitorNative
         private Panel tr064Tab;
         private TextBox tr064Search, tr064View;
         private readonly List<string[]> tr064Rows = new List<string[]>();
+        private readonly Dictionary<string, string> wlanCache = new Dictionary<string, string>();
+        private DateTime lastWlanFetch = DateTime.MinValue;
         private string selectedPayloadKey;
         private bool payloadSyncing;
         private Button btnClearFilter;
@@ -5550,6 +5552,13 @@ namespace FbMonitorNative
                 profileForm.RefreshData();
             }
             profileForm.Text = LabelOf(ip);
+            if (!wlanCache.ContainsKey(ip) && DateTime.Now.Subtract(lastWlanFetch).TotalSeconds > 30)
+            {
+                lastWlanFetch = DateTime.Now;
+                Thread wt = new Thread(new ThreadStart(delegate { LoadWlanInfo(ip); }));
+                wt.IsBackground = true;
+                wt.Start();
+            }
             if (!profileForm.Visible) profileForm.Show();   // ohne Owner: darf auch hinter das Hauptfenster
             if (profileForm.WindowState == FormWindowState.Minimized) profileForm.WindowState = FormWindowState.Normal;
             profileForm.Activate();
@@ -5713,6 +5722,8 @@ namespace FbMonitorNative
                     lastT > 0 ? Tools.TimeText(lastT) : "-",
                     (nametext == null && info == null) ? "0" : "1" });
             }
+            string wlan;
+            if (wlanCache.TryGetValue(ip, out wlan)) s.Append(wlan).Append('\n');
             return s.ToString();
         }
 
@@ -5966,6 +5977,7 @@ Zeigt live: Name, IP, MAC, Hersteller, vermutetes System, Status (aktiv/Leerlauf
 ANALYSEN-FENSTER (schmaler Button „Analysen“ unter den Buttons Start/FB/Info; auch per Klick auf eine Windows-Benachrichtigung): eigene große Ansicht mit den Bereichen Probleme, Payload, FB-Ereignisse und TR-064 (umschaltbar per Button) — alles ausführlich auf einem Blick. Position und Größe werden gespeichert; beide Zusatzfenster öffnen standardmäßig maximiert und folgen dem hellen/dunklen Design.
 Probleme = gesammelte Fehler und Warnungen (neueste zuerst), farblich nach Schwere. Rechtsklick auf eine Meldung zeigt Details (Gerät, Fakten, passende Verbindungen, Log-Auszug), filtert das Gerät, öffnet sein Profil, springt ins Log oder kopiert die Meldung. Der Probleme-Export speichert alle Meldungen als HTML-Datei im Rechner-Unterordner; Einträge werden nicht automatisch gelöscht, das Suchfeld filtert nach Text, Art oder Uhrzeit. Auch auffällige Pakete werden gemeldet: ICMP nicht erreichbar/Redirect/Zeitüberschreitung sowie DNS-Fehler (z. B. NXDOMAIN). DoH-/DoT-Hinweise zeigen, wenn ein Gerät verschlüsseltes DNS an einen externen Anbieter richtet — je Gerät und Ziel nur einmal. Ein MAC-Wechsel bei derselben IP (etwa durch Zufalls-MAC) wird ebenfalls als Hinweis gemeldet. Weitere Hinweise: Portscan (viele Ports in 10 Sekunden), SYN ohne SYN-ACK, RST ohne Verbindung, HTTP-5xx-Fehler und ein zweiter DHCP-Server im Netz. Ist oben 'Melden' aktiviert, erscheint jedes neue Problem zusätzlich als Windows-Benachrichtigung neben der Uhr — auch bei minimiertem Fenster; ein Klick auf die Meldung öffnet das Analysen-Fenster mit der Register Probleme.
 FB-Ereignisse = Meldungen aus dem Box-Log (Oberfläche #/log), gelesen über data.lua?page=log mit der bestehenden Sitzung, etwa einmal pro Minute aktualisiert — mit Suche und HTML-Export.
+TR-064 zeigt außerdem die Geräteliste der Box und Kindersicherungs-Sperren; im Geräteprofil stehen WLAN-Tempo, Signalstärke und Kanalbreite.
 
 TRAFFIC ÜBER ZEIT
 Der Chart links oben zeigt den Datenverkehr der letzten zwei Minuten (2-Sekunden-Intervalle) als Fläche; unten stehen Start- und Endzeit, oben rechts die Spitze im Zeitfenster.",
@@ -6083,6 +6095,7 @@ Shows live: name, IP, MAC, vendor, suspected system, status, first and last cont
 ANALYSIS WINDOW (narrow 'Analysis' button below the Start/FB/Info buttons; also via clicking a Windows notification): a large separate view with the Issues, Payload, Box events and TR-064 sections (switch with buttons) - everything in detail at a glance. Position and size are saved, the window follows the light/dark theme.
 Issues = collected errors and warnings (newest first), coloured by severity. Right-click an issue shows details (device, facts, related connections, log excerpt), filters the device, opens its profile, jumps to the log or copies the message. The issues export saves all messages as an HTML file in the computer subfolder; entries are never deleted automatically, the search box filters by text, type or time. Unusual packets are reported too: ICMP unreachable/redirect/time exceeded and DNS errors (e.g. NXDOMAIN). DoH/DoT hints show encrypted DNS at an external provider - once per device and target. MAC changes on the same IP, port scans (many ports in 10 seconds), SYN without SYN-ACK, RST without connection, HTTP 5xx errors and a second DHCP server are reported as well. With 'Notify' enabled in the header, every new issue also appears as a Windows notification near the clock - even when minimized; clicking the message opens the analysis window on the Issues tab.
 Box events = messages from the box log (UI #/log), read via data.lua?page=log with the existing session and refreshed about once a minute - with search and HTML export.
+TR-064 also shows the box device list and parental-control blocks; the device profile includes Wi-Fi speed, signal strength and channel width.
 
 TRAFFIC OVER TIME
 The chart at the top left shows traffic of the last two minutes (2-second intervals) as an area; start and end times are at the bottom, the peak at the top right.",
@@ -6275,6 +6288,40 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             return h.ToString();
         }
 
+        // WLAN-Client-Details der Box fuer das Geraeteprofil (TR-064)
+        private void LoadWlanInfo(string ip)
+        {
+            if (string.IsNullOrEmpty(ip)) return;
+            try
+            {
+                string box = txtBox.Text.Trim().TrimEnd('/');
+                string sidAuth = "AVM-SID " + (currentSid ?? "");
+                string basic = "Basic " + Convert.ToBase64String(
+                    Encoding.GetEncoding("ISO-8859-1").GetBytes(txtUser.Text.Trim() + ":" + txtPw.Text));
+                Dictionary<string, string> d = SoapAll(box, sidAuth, basic,
+                    "X_AVM-DE_GetSpecificAssociatedDeviceInfoByIp",
+                    "<NewAssociatedDeviceIPAddress>" + ip + "</NewAssociatedDeviceIPAddress>",
+                    "urn:dslforum-org:service:WLANConfiguration:1", "wlanconfig1", false);
+                string speed, sig, width, auth;
+                d.TryGetValue("NewX_AVM-DE_Speed", out speed);
+                d.TryGetValue("NewX_AVM-DE_SignalStrength", out sig);
+                d.TryGetValue("NewX_AVM-DE_ChannelWidth", out width);
+                d.TryGetValue("NewAssociatedDeviceAuthState", out auth);
+                if (string.IsNullOrEmpty(speed) && string.IsNullOrEmpty(sig)) return;
+                string line = "WLAN: " + Lang.T("Tempo", "Speed") + " " + (speed ?? "-") + " Mbit/s · " +
+                              Lang.T("Signal", "Signal") + " " + (sig ?? "-") + "% · " +
+                              Lang.T("Kanalbreite", "Channel width") + " " + (width ?? "-") + " MHz · " +
+                              Lang.T("authentifiziert", "authenticated") + " " + (auth == "1" ? Lang.T("ja", "yes") : Lang.T("nein", "no"));
+                BeginInvoke(new Action(delegate
+                {
+                    wlanCache[ip] = line;
+                    if (profileForm != null && !profileForm.IsDisposed && profileForm.Ip == ip)
+                        profileForm.RefreshData();
+                }));
+            }
+            catch { }
+        }
+
         // Erst mit der SID der laufenden Sitzung versuchen, dann mit Basic-Auth
         private string SoapValue(string box, string sidAuth, string basic, string action, string tag,
                                  string argument, string service, string control)
@@ -6347,7 +6394,7 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                     {
                         string xml = sr.ReadToEnd();
                         foreach (Match m in Regex.Matches(xml,
-                            "<(?:[A-Za-z0-9]+:)?([A-Za-z0-9]+)>([^<]+)</(?:[A-Za-z0-9]+:)?\\1>"))
+                            "<(?:[A-Za-z0-9_-]+:)?([A-Za-z0-9_-]+)>([^<]+)</(?:[A-Za-z0-9_-]+:)?\\1>"))
                             if (!res.ContainsKey(m.Groups[1].Value))
                                 res[m.Groups[1].Value] = m.Groups[2].Value.Trim();
                     }
@@ -6397,6 +6444,7 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             get("WLAN", "urn:dslforum-org:service:WLANConfiguration:1", "wlanconfig1", "GetInfo");
             // Geräteliste der Box (Hosts:1) - aktiv zuerst
             List<string[]> devices = new List<string[]>();
+            List<string> deviceIps = new List<string>();
             Dictionary<string, string> hn = SoapAll(box, sidAuth, basic, "GetHostNumberOfEntries", null,
                 "urn:dslforum-org:service:Hosts:1", "hosts", false);
             string hc;
@@ -6413,15 +6461,41 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                 dev.TryGetValue("NewActive", out active);
                 dev.TryGetValue("NewInterfaceType", out iftype);
                 string name = !string.IsNullOrEmpty(host) ? host : (!string.IsNullOrEmpty(mac) ? mac : ip ?? i.ToString());
+                if (!string.IsNullOrEmpty(ip)) deviceIps.Add(ip);
                 devices.Add(new string[] { "GERAETELISTE", name,
                     (active == "1" ? Lang.T("aktiv", "active") : Lang.T("inaktiv", "inactive")) +
                     " · " + (ip ?? "-") + " · " + (mac ?? "-") + " · " + (iftype ?? "") });
             }
             devices.Sort(delegate(string[] a, string[] b) { return string.Compare(a[2], b[2], StringComparison.OrdinalIgnoreCase); });
+            // Kindersicherung / Sperren (X_AVM-DE_HostFilter:1)
+            List<string[]> restrictions = new List<string[]>();
+            string hf = "urn:dslforum-org:service:X_AVM-DE_HostFilter:1";
+            Dictionary<string, string> profileNames = new Dictionary<string, string>();
+            Dictionary<string, string> profiles = SoapAll(box, sidAuth, basic, "GetFilterProfiles", null, hf, "x_hostfilter", false);
+            string plist;
+            if (profiles.TryGetValue("NewFilterProfileList", out plist))
+                foreach (Match pm in Regex.Matches(plist, "(?s)<ID>([^<]+)</ID>.*?<Name>([^<]+)</Name>"))
+                    profileNames[pm.Groups[1].Value.Trim()] = pm.Groups[2].Value.Trim();
+            foreach (string ipx in deviceIps)
+            {
+                Dictionary<string, string> h = SoapAll(box, sidAuth, basic, "GetHostEntryByIP",
+                    "<NewIPv4Address>" + ipx + "</NewIPv4Address>", hf, "x_hostfilter", false);
+                string hname, pid, wan;
+                h.TryGetValue("NewHostName", out hname);
+                h.TryGetValue("NewFilterProfileID", out pid);
+                h.TryGetValue("NewWANAccess", out wan);
+                if (string.IsNullOrEmpty(hname) && string.IsNullOrEmpty(wan)) continue;
+                string pname;
+                if (!profileNames.TryGetValue(pid ?? "", out pname)) pname = string.IsNullOrEmpty(pid) ? "-" : pid;
+                restrictions.Add(new string[] { "SPERREN", !string.IsNullOrEmpty(hname) ? hname : ipx,
+                    (wan == "1" ? Lang.T("WAN erlaubt", "WAN allowed") : Lang.T("WAN gesperrt", "WAN blocked")) +
+                    " · " + Lang.T("Profil", "Profile") + " " + pname });
+            }
             BeginInvoke(new Action(delegate
             {
                 tr064Rows.Clear();
                 tr064Rows.AddRange(rows);
+                tr064Rows.AddRange(restrictions);
                 tr064Rows.AddRange(devices);
                 if (!string.IsNullOrEmpty(boxUptimeValue))
                     tr064Rows.Add(new string[] { "Box", Lang.T("Gesamtlaufzeit", "Total uptime"), boxUptimeValue });
