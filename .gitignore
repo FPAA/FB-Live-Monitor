@@ -1,6 +1,7 @@
 # Laufzeitdaten der App - der Ordner heisst wie der Rechnername und wird
 # deshalb nicht namentlich ignoriert, sondern ueber seine Dateien:
 fb_devices.txt
+FBLM_monitor.log
 fritz_monitor.log
 settings.txt
 device_names.txt

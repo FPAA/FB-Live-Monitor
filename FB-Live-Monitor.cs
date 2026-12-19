@@ -41,7 +41,7 @@ namespace FbMonitorNative
             // Crash-Log in denselben Rechner-Unterordner wie das uebrige Log (Distribution bleibt sauber)
             string crashDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, Environment.MachineName);
             try { Directory.CreateDirectory(crashDir); } catch { crashDir = AppDomain.CurrentDomain.BaseDirectory; }
-            string crashPath = Path.Combine(crashDir, "fritz_monitor.log");
+            string crashPath = Path.Combine(crashDir, "FBLM_monitor.log");
             // Crashes immer ins Log schreiben, damit sie diagnostizierbar sind
             Application.ThreadException += delegate(object s, System.Threading.ThreadExceptionEventArgs e)
             {
@@ -2875,7 +2875,7 @@ namespace FbMonitorNative
             try { Directory.CreateDirectory(dataDir); } catch { dataDir = dir; }
             // Vorhandene Dateien einmalig in den Rechner-Ordner verschieben
             foreach (string f in new string[] { "settings.txt", "theme.txt", "known_devices.txt",
-                                                "geo_cache.txt", "device_names.txt", "device_macs.txt", "fritz_monitor.log" })
+                                                "geo_cache.txt", "device_names.txt", "device_macs.txt", "FBLM_monitor.log" })
             {
                 try
                 {
@@ -2902,7 +2902,13 @@ namespace FbMonitorNative
             BackColor = Theme.Bg;
             ForeColor = Theme.TextColor;
             Font = new Font("Segoe UI", 9);
-            logPath = Path.Combine(Path.GetDirectoryName(settingsPath), "fritz_monitor.log");
+            logPath = Path.Combine(Path.GetDirectoryName(settingsPath), "FBLM_monitor.log");
+            try
+            {
+                string oldLog = Path.Combine(Path.GetDirectoryName(settingsPath), "fritz_monitor.log");
+                if (File.Exists(oldLog) && !File.Exists(logPath)) File.Move(oldLog, logPath);
+            }
+            catch { }
             try { foreach (string l in File.ReadAllLines(geoCachePath)) { string[] p = l.Split('='); if (p.Length == 2) geoCache[p[0]] = p[1]; } } catch { }
             BuildUi();
             ApplyTheme();
@@ -5964,7 +5970,7 @@ settings.txt = Design, GeoIP, Payload- und Melden-Schalter, Box-Adresse, Benutze
 FB-Live-Monitor.ini = Kategorien, Herstellerregeln, MAC-Präfixe und die Such-URL für den Browser-Rechtsklick (frei editierbar, beim Start geladen).
 fb_devices.txt = Geraetedaten in einer Datei: [Names] IP=Name, [Macs] IP=MAC fuer die Herstelleranzeige, [Known] bekannte IPs als Basis fuer die Meldung Neues Geraet im Netz.
 geo_cache.txt = Land zu öffentlicher IP, damit nicht alles neu abgefragt wird.
-fritz_monitor.log = Ereignisse, Fehler und Meldungen - keine Passwörter, keine Sitzungskennung, keine Verbindungsdaten.
+FBLM_monitor.log = Ereignisse, Fehler und Meldungen - keine Passwörter, keine Sitzungskennung, keine Verbindungsdaten.
 
 Das Design wird beim Umschalten sofort gespeichert, die Fenstergröße beim Schließen.",
 
@@ -5988,7 +5994,7 @@ Payload, HTTP-User-Agent, JA3 und TLS-SNI setzen unverschluesselte Header/Handsh
 Die eigene IP im Titel kommt ausschließlich lokal aus der Box (TR-064); bei CGNAT bleibt sie leer. An RIPEstat (EU, HTTPS) gehen nur öffentliche Ziel-IPs für die Länderflaggen. Kein Passwort, keine lokalen IPs, keine Gerätenamen, keine Domains, keine Ports.
 Abschaltbar über die Checkbox GeoIP (online). Alle Daten und Auswertungen bleiben lokal im Programmordner.
 
-Das Box-Passwort wird nie gespeichert oder geschrieben; die Sitzungskennung (SID) bleibt nur im Arbeitsspeicher. Das Protokoll (fritz_monitor.log) enthält nur Ereignisse und Fehler - keine Passwörter, keine Sitzungskennung, keine Verbindungsdaten oder Gerätelisten. Payload-Inhalte landen ebenfalls nie in einer Datei.
+Das Box-Passwort wird nie gespeichert oder geschrieben; die Sitzungskennung (SID) bleibt nur im Arbeitsspeicher. Das Protokoll (FBLM_monitor.log) enthält nur Ereignisse und Fehler - keine Passwörter, keine Sitzungskennung, keine Verbindungsdaten oder Gerätelisten. Payload-Inhalte landen ebenfalls nie in einer Datei.
 
 Das vermutete System der Geräte entsteht ausschließlich passiv aus DHCP-Optionen, mDNS/SSDP-Text und dem TTL-Wert. Auch TCP-Flags, TLS-ClientHello (JA3), HTTP-Header, DHCP-Lease-Optionen und Broadcast-Zähler werden nur aus dem laufenden Mitschnitt gelesen. Es werden keine Geraete angepingt, aktiv gescannt oder Zusatzabfragen an die Box gestellt; Zufalls-MACs werden nur aus dem lokal verwalteten Bit der MAC-Adresse erkannt. DNS-Antworten (A/AAAA) werden im laufenden Mitschnitt als IP-zu-Domain-Zuordnung zwischengespeichert und für die Namensauflösung verwendet; diese Zuordnung wird nicht gespeichert. Das Rechtsklick-Menü im Geräteprofil öffnet ausschließlich auf deine ausdrückliche Aktion den Standardbrowser; ohne Klick verlässt nichts den PC."
             };
@@ -6081,7 +6087,7 @@ settings.txt = theme, GeoIP, payload and notify switches, box address, user name
 FB-Live-Monitor.ini = categories, vendor rules, MAC prefixes and the browser search URL (freely editable, loaded at startup).
 fb_devices.txt = device data in one file: [Names] IP=name, [Macs] IP=MAC for vendor display, [Known] known IPs as a basis for the New device on the network message.
 geo_cache.txt = country for public IPs so they are not queried again.
-fritz_monitor.log = events, errors and messages - no passwords, no session ID, no connection data.
+FBLM_monitor.log = events, errors and messages - no passwords, no session ID, no connection data.
 
 The theme is saved immediately when switched; window sizes are saved on close.",
 
@@ -6105,7 +6111,7 @@ Payload, HTTP user agent, JA3 and TLS-SNI require unencrypted headers/handshakes
 The IP in the title is read locally from the box only (TR-064); with CGNAT it stays empty. Only public destination IPs are sent to RIPEstat (EU, HTTPS) for the country flags. No password, no local IPs, no device names, no domains, no ports.
 Disable it with the GeoIP checkbox (online). All data and analysis stays local in the program folder.
 
-The box password is never stored or written; the session ID (SID) stays in memory only. The log (fritz_monitor.log) contains only events and errors - no passwords, no session ID, no connection data or device lists. Payload content never lands in a file.
+The box password is never stored or written; the session ID (SID) stays in memory only. The log (FBLM_monitor.log) contains only events and errors - no passwords, no session ID, no connection data or device lists. Payload content never lands in a file.
 
 The suspected operating system is derived passively from DHCP options, mDNS/SSDP text and the TTL value. TCP flags, TLS ClientHello (JA3), HTTP headers, DHCP lease options and broadcast counters are read only from the live capture. No devices are pinged or actively scanned and no extra queries are sent to the box; random MACs are detected only from the locally administered bit of the MAC address. DNS answers (A/AAAA) are kept in memory as IP-to-domain mappings for name resolution; this mapping is not stored. The right-click menu in the device profile opens the default browser only on your explicit action; without a click nothing leaves the PC."
             };
@@ -6255,17 +6261,21 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                 "<s:Body><u:" + action + " xmlns:u=\"" + urn + "\">" +
                 (argument ?? "") + "</u:" + action + "></s:Body></s:Envelope>";
             byte[] body = Encoding.UTF8.GetBytes(soap);
-            foreach (string auth in new string[] { sidAuth, basic })
+            string sidOnly = sidAuth.StartsWith("AVM-SID ") ? sidAuth.Substring(8) : "";
+            foreach (string auth in new string[] { sidAuth, basic, "COOKIE" })
             {
+                if (auth == "COOKIE" && sidOnly.Length == 0) continue;
                 if (string.IsNullOrEmpty(auth) || auth.EndsWith(" ")) continue;
                 try
                 {
-                    HttpWebRequest r = (HttpWebRequest)WebRequest.Create(url);
+                    string reqUrl = url + (auth == "COOKIE" ? "?sid=" + Uri.EscapeDataString(sidOnly) : "");
+                    HttpWebRequest r = (HttpWebRequest)WebRequest.Create(reqUrl);
                     r.Method = "POST";
                     r.Timeout = 4000; r.ReadWriteTimeout = 4000; r.Proxy = null;
                     r.ContentType = "text/xml; charset=\"utf-8\"";
                     r.Headers["SOAPACTION"] = "\"" + urn + "#" + action + "\"";
-                    r.Headers["Authorization"] = auth;
+                    if (auth == "COOKIE") r.Headers["Cookie"] = "sid=" + sidOnly;
+                    else r.Headers["Authorization"] = auth;
                     r.ContentLength = body.Length;
                     using (Stream st = r.GetRequestStream()) st.Write(body, 0, body.Length);
                     using (HttpWebResponse resp = (HttpWebResponse)r.GetResponse())
