@@ -2807,6 +2807,7 @@ namespace FbMonitorNative
         private string namesPath;        // nur noch fuer die Migration
         private string macsPath;         // nur noch fuer die Migration
         private readonly HashSet<string> knownDevices = new HashSet<string>();
+        private readonly HashSet<string> ownIps = new HashSet<string>();   // dieser Rechner
         private readonly Dictionary<string, string> geoCache = new Dictionary<string, string>();
         private string flowFilter;
         private string flowSearch = "";
@@ -2906,6 +2907,13 @@ namespace FbMonitorNative
             {
                 string oldLog = Path.Combine(Path.GetDirectoryName(settingsPath), "fritz_monitor.log");
                 if (File.Exists(oldLog) && !File.Exists(logPath)) File.Move(oldLog, logPath);
+            }
+            catch { }
+            try
+            {
+                foreach (IPAddress a in Dns.GetHostAddresses(Environment.MachineName))
+                    if (a.AddressFamily == AddressFamily.InterNetwork && Tools.IsPrivate(a.ToString()))
+                        ownIps.Add(a.ToString());
             }
             catch { }
             try { foreach (string l in File.ReadAllLines(geoCachePath)) { string[] p = l.Split('='); if (p.Length == 2) geoCache[p[0]] = p[1]; } } catch { }
@@ -3972,7 +3980,7 @@ namespace FbMonitorNative
             if (analyseForm != null && !analyseForm.IsDisposed) return;
             Form f = new Form();
             analyseForm = f;
-            f.Text = Lang.T("Analysen — Probleme & Payload", "Analysis — Issues & Payload");
+            f.Text = Lang.T("Analysen – Probleme, Payload, FB-Ereignisse und mehr", "Analysis – issues, payload, box events and more");
             f.Icon = Icon;
             f.BackColor = Theme.Bg;
             f.ForeColor = Theme.TextColor;
@@ -4057,7 +4065,7 @@ namespace FbMonitorNative
         {
             EnsureAnalyseForm();
             if (page >= 0) ShowAnalysePage(page);
-            analyseForm.Text = Lang.T("Analysen — Probleme & Payload", "Analysis — Issues & Payload");
+            analyseForm.Text = Lang.T("Analysen – Probleme, Payload, FB-Ereignisse und mehr", "Analysis – issues, payload, box events and more");
             analyseForm.Show();
             analyseForm.Activate();
             UiTick(this, EventArgs.Empty);   // sofort frisch fuellen
@@ -6196,6 +6204,8 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             if (boxOnlineSince != DateTime.MinValue)
                 t.Append(" | ").Append(Lang.T("Online seit", "Online since")).Append(' ')
                  .Append(boxOnlineSince.ToString("dd.MM.yyyy HH:mm", De));
+            t.Append(" | ").Append(Lang.T("Gesamtlaufzeit", "Total uptime")).Append(": ")
+             .Append(string.IsNullOrEmpty(boxUptimeValue) ? "-" : boxUptimeValue);
             t.Append(" | FBLM");
             Text = t.ToString();
         }
@@ -6385,10 +6395,34 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             get("Zeit", "urn:dslforum-org:service:Time:1", "time", "GetInfo");
             get("Heimnetz", "urn:dslforum-org:service:Hosts:1", "hosts", "GetHostNumberOfEntries");
             get("WLAN", "urn:dslforum-org:service:WLANConfiguration:1", "wlanconfig1", "GetInfo");
+            // Geräteliste der Box (Hosts:1) - aktiv zuerst
+            List<string[]> devices = new List<string[]>();
+            Dictionary<string, string> hn = SoapAll(box, sidAuth, basic, "GetHostNumberOfEntries", null,
+                "urn:dslforum-org:service:Hosts:1", "hosts", false);
+            string hc;
+            int hostCount = 0;
+            if (hn.TryGetValue("NewHostNumberOfEntries", out hc)) int.TryParse(hc, out hostCount);
+            for (int i = 0; i < hostCount && i < 200; i++)
+            {
+                Dictionary<string, string> dev = SoapAll(box, sidAuth, basic, "GetGenericHostEntry",
+                    "<NewIndex>" + i + "</NewIndex>", "urn:dslforum-org:service:Hosts:1", "hosts", false);
+                string ip, mac, host, active, iftype;
+                dev.TryGetValue("NewIPAddress", out ip);
+                dev.TryGetValue("NewMACAddress", out mac);
+                dev.TryGetValue("NewHostName", out host);
+                dev.TryGetValue("NewActive", out active);
+                dev.TryGetValue("NewInterfaceType", out iftype);
+                string name = !string.IsNullOrEmpty(host) ? host : (!string.IsNullOrEmpty(mac) ? mac : ip ?? i.ToString());
+                devices.Add(new string[] { "GERAETELISTE", name,
+                    (active == "1" ? Lang.T("aktiv", "active") : Lang.T("inaktiv", "inactive")) +
+                    " · " + (ip ?? "-") + " · " + (mac ?? "-") + " · " + (iftype ?? "") });
+            }
+            devices.Sort(delegate(string[] a, string[] b) { return string.Compare(a[2], b[2], StringComparison.OrdinalIgnoreCase); });
             BeginInvoke(new Action(delegate
             {
                 tr064Rows.Clear();
                 tr064Rows.AddRange(rows);
+                tr064Rows.AddRange(devices);
                 if (!string.IsNullOrEmpty(boxUptimeValue))
                     tr064Rows.Add(new string[] { "Box", Lang.T("Gesamtlaufzeit", "Total uptime"), boxUptimeValue });
                 if (!string.IsNullOrEmpty(publicIp))
@@ -6764,6 +6798,17 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                 string vend = vendorEnabled ? (VendorOf(a.Ip) ?? "–") : "–";
                 string os = Tools.OsGuess(state.FactsOf(a.Ip)) ?? "–";
                 int row = dgDevs.Rows.Add(a.Name, vend, os, a.Packets.ToString("N0", De));
+                if (ownIps.Contains(a.Ip))
+                {
+                    dgDevs.Rows[row].Cells[0].Value = a.Name + " · " + Lang.T("dieser Rechner", "this computer");
+                    Color bg = Theme.Light ? Color.FromArgb(219, 234, 254) : Color.FromArgb(30, 58, 95);
+                    foreach (DataGridViewCell c in dgDevs.Rows[row].Cells)
+                    {
+                        c.Style.BackColor = bg;
+                        c.Style.ForeColor = Theme.TextColor;
+                        c.Style.Font = new Font("Segoe UI", 9, FontStyle.Bold);
+                    }
+                }
                 if (selDev != null && selRow == null && a.Ip == selDev) selRow = dgDevs.Rows[row];
             }
             if (dgDevs.Rows.Count > 0 && scrollTop >= 0)
