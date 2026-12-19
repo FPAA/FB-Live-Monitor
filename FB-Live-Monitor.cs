@@ -6231,6 +6231,38 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             if (active > 0) boxActiveCount = active;
         }
 
+        // HTTP-Digest selbst berechnen (FRITZ!OS verlangt Digest, nicht Basic)
+        private static string Md5Hex(string s)
+        {
+            MD5 md5 = MD5.Create();
+            byte[] hash = md5.ComputeHash(Encoding.UTF8.GetBytes(s));
+            md5.Dispose();
+            return BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant();
+        }
+
+        private static string DigestHeader(string challenge, string user, string password, string method, string uri)
+        {
+            string realm = Regex.Match(challenge, "realm=\"([^\"]+)\"").Groups[1].Value;
+            string nonce = Regex.Match(challenge, "nonce=\"([^\"]+)\"").Groups[1].Value;
+            string opaque = Regex.Match(challenge, "opaque=\"([^\"]+)\"").Groups[1].Value;
+            string qop = Regex.Match(challenge, "qop=\"?([A-Za-z,-]+)\"?").Groups[1].Value;
+            if (qop.IndexOf(',') > 0) qop = qop.Split(',')[0].Trim();
+            string nc = "00000001";
+            string cnonce = Guid.NewGuid().ToString("N").Substring(0, 8);
+            string ha1 = Md5Hex(user + ":" + realm + ":" + password);
+            string ha2 = Md5Hex(method + ":" + uri);
+            string response = qop.Length > 0
+                ? Md5Hex(ha1 + ":" + nonce + ":" + nc + ":" + cnonce + ":" + qop + ":" + ha2)
+                : Md5Hex(ha1 + ":" + nonce + ":" + ha2);
+            StringBuilder h = new StringBuilder("Digest username=\"").Append(user).Append("\", realm=\"").Append(realm)
+                .Append("\", nonce=\"").Append(nonce).Append("\", uri=\"").Append(uri)
+                .Append("\", response=\"").Append(response).Append("\", algorithm=MD5");
+            if (qop.Length > 0)
+                h.Append(", qop=").Append(qop).Append(", nc=").Append(nc).Append(", cnonce=\"").Append(cnonce).Append('"');
+            if (opaque.Length > 0) h.Append(", opaque=\"").Append(opaque).Append('"');
+            return h.ToString();
+        }
+
         // Erst mit der SID der laufenden Sitzung versuchen, dann mit Basic-Auth
         private string SoapValue(string box, string sidAuth, string basic, string action, string tag,
                                  string argument, string service, string control)
@@ -6269,10 +6301,17 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                 (argument ?? "") + "</u:" + action + "></s:Body></s:Envelope>";
             byte[] body = Encoding.UTF8.GetBytes(soap);
             string sidOnly = sidAuth.StartsWith("AVM-SID ") ? sidAuth.Substring(8) : "";
+            string dec = "";
+            try { dec = Encoding.GetEncoding("ISO-8859-1").GetString(Convert.FromBase64String(basic.Substring(6))); }
+            catch { }
+            int ci = dec.IndexOf(':');
+            string digUser = ci > 0 ? dec.Substring(0, ci) : "", digPass = ci > 0 ? dec.Substring(ci + 1) : "";
+            string digestChallenge = "";
             // Hosts:1 antwortet nur OHNE Authorization - daher zuerst anonym probieren
-            foreach (string auth in new string[] { "", sidAuth, basic, "COOKIE" })
+            foreach (string auth in new string[] { "", "DIGEST", sidAuth, basic, "COOKIE" })
             {
                 if (auth == "COOKIE" && sidOnly.Length == 0) continue;
+                if (auth == "DIGEST" && digUser.Length == 0) continue;
                 if (auth.EndsWith(" ")) continue;
                 try
                 {
@@ -6282,7 +6321,12 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                     r.Timeout = 4000; r.ReadWriteTimeout = 4000; r.Proxy = null;
                     r.ContentType = "text/xml; charset=\"utf-8\"";
                     r.Headers["SOAPACTION"] = "\"" + urn + "#" + action + "\"";
-                    if (auth == "COOKIE") r.Headers["Cookie"] = "sid=" + sidOnly;
+                    if (auth == "DIGEST")
+                    {
+                        if (digestChallenge.Length == 0 || digUser.Length == 0) continue;
+                        r.Headers["Authorization"] = DigestHeader(digestChallenge, digUser, digPass, "POST", new Uri(reqUrl).PathAndQuery);
+                    }
+                    else if (auth == "COOKIE") r.Headers["Cookie"] = "sid=" + sidOnly;
                     else if (auth.Length > 0) r.Headers["Authorization"] = auth;
                     r.ContentLength = body.Length;
                     using (Stream st = r.GetRequestStream()) st.Write(body, 0, body.Length);
@@ -6296,6 +6340,11 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                                 res[m.Groups[1].Value] = m.Groups[2].Value.Trim();
                     }
                     if (res.Count > 0) return res;
+                }
+                catch (WebException wex)
+                {
+                    if (digestChallenge.Length == 0 && wex.Response != null)
+                        digestChallenge = wex.Response.Headers["WWW-Authenticate"] ?? "";
                 }
                 catch { }
             }
