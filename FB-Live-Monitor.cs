@@ -48,7 +48,7 @@ namespace FbMonitorNative
                 try
                 {
                     File.AppendAllText(crashPath,
-                        DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + "  FEHLER (UI): " + e.Exception + Environment.NewLine);
+                        DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + "  FEHLER (UI): " + e.Exception + Environment.NewLine);
                 }
                 catch { }
             };
@@ -57,7 +57,7 @@ namespace FbMonitorNative
                 try
                 {
                     File.AppendAllText(crashPath,
-                        DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + "  FEHLER (Schwerwiegend): " + e.ExceptionObject + Environment.NewLine);
+                        DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + "  FEHLER (Schwerwiegend): " + e.ExceptionObject + Environment.NewLine);
                 }
                 catch { }
             };
@@ -1152,7 +1152,7 @@ namespace FbMonitorNative
         public static string TimeText(double epochSeconds)
         {
             return new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)
-                .AddSeconds(epochSeconds).ToLocalTime().ToString("HH:mm:ss", De);
+                .AddSeconds(epochSeconds).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", De);
         }
 
         private static readonly List<KeyValuePair<string, string>> CategoryRules = new List<KeyValuePair<string, string>>();
@@ -4596,20 +4596,20 @@ namespace FbMonitorNative
             Dictionary<string, object> d = node as Dictionary<string, object>;
             if (d != null)
             {
-                string time = "", art = "", text = "";
+                string rawDate = "", rawTime = "", art = "", text = "";
                 foreach (KeyValuePair<string, object> kv in d)
                 {
                     string v = kv.Value == null ? "" : kv.Value.ToString();
                     if (v.Length == 0) continue;
                     string k = kv.Key.ToLowerInvariant();
-                    if (k == "date" || k == "time" || k == "timestamp" || k == "datetime" || k == "datum")
-                        time = (time + " " + v).Trim();
-                    else if (k == "type" || k == "level" || k == "art" || k == "category" || k == "prio")
-                        art = v;
-                    else if (k == "text" || k == "message" || k == "msg" || k == "description" || k == "ereignis")
-                        text = v;
+                    if (k == "date" || k == "datum") rawDate = v;
+                    else if (k == "time" || k == "uhrzeit") rawTime = v;
+                    else if (k == "timestamp" || k == "datetime") rawDate = v;
+                    else if (k == "type" || k == "level" || k == "art" || k == "category" || k == "prio") art = v;
+                    else if (k == "text" || k == "message" || k == "msg" || k == "description" || k == "ereignis") text = v;
                 }
-                if (text.Length > 0) res.Add(new string[] { time, BoxEventCategory(art + " " + text), text });
+                if (text.Length > 0)
+                    res.Add(new string[] { FormatBoxTime(rawDate, rawTime), BoxEventCategory(art + " " + text), text });
                 foreach (object v in d.Values) WalkBoxEvents(v, res, depth + 1);
             }
             else
@@ -4617,6 +4617,16 @@ namespace FbMonitorNative
                 IEnumerable<object> list = node as IEnumerable<object>;
                 if (list != null) foreach (object v in list) WalkBoxEvents(v, res, depth + 1);
             }
+        }
+
+        // Sortierbare Zeit: Jahr zuerst (yyyy-MM-dd HH:mm:ss)
+        private static string FormatBoxTime(string date, string time)
+        {
+            DateTime dt;
+            string s = (date + " " + time).Trim();
+            if (DateTime.TryParse(s, De, DateTimeStyles.None, out dt))
+                return dt.ToString("yyyy-MM-dd HH:mm:ss", De);
+            return s;
         }
 
         // Zeitpunkt und IP aus dem Box-Log: "... Internetverbindung wurde erfolgreich hergestellt. IP-Adresse: x"
@@ -4628,12 +4638,15 @@ namespace FbMonitorNative
                     continue;
                 Match ip = Regex.Match(ev[2], @"IP-Adresse:\s*(\d{1,3}(?:\.\d{1,3}){3})");
                 if (ip.Success) publicIp = ip.Groups[1].Value;
-                Match dat = Regex.Match(ev[0], @"\d{1,2}\.\d{1,2}\.\d{2,4}");
-                Match tim = Regex.Match(ev[0], @"\d{1,2}:\d{2}(?::\d{2})?");
                 DateTime dt;
-                if (dat.Success && tim.Success &&
-                    DateTime.TryParse(dat.Value + " " + tim.Value, De, DateTimeStyles.None, out dt))
-                    boxOnlineSince = dt;
+                if (!DateTime.TryParse(ev[0], De, DateTimeStyles.None, out dt))
+                {
+                    Match dat = Regex.Match(ev[0], @"\d{1,2}\.\d{1,2}\.\d{2,4}");
+                    Match tim = Regex.Match(ev[0], @"\d{1,2}:\d{2}(?::\d{2})?");
+                    if (dat.Success && tim.Success)
+                        DateTime.TryParse(dat.Value + " " + tim.Value, De, DateTimeStyles.None, out dt);
+                }
+                if (dt != DateTime.MinValue) boxOnlineSince = dt;
                 break;   // neueste Verbindung zuerst
             }
         }
@@ -6725,7 +6738,7 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
 
         private void Log(string text)
         {
-            string line = DateTime.Now.ToString("HH:mm:ss", De) + "  " + text;
+            string line = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", De) + "  " + text;
             try { File.AppendAllText(logPath, line + Environment.NewLine); } catch { }
             string art = null;
             if (text.StartsWith("FEHLER") || text.StartsWith("Fehler:") || text.Contains("Exception") || text.Contains("StackOverflow"))
@@ -6746,7 +6759,7 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
 
         private void AddIssue(string art, string text)
         {
-            issues.Add(new string[] { DateTime.Now.ToString("HH:mm:ss", De), art, text });
+            issues.Add(new string[] { DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", De), art, text });
             // Keine automatische Löschung: alle Meldungen dieser Sitzung bleiben erhalten
             try { BeginInvoke(new Action(delegate { FillIssuesGrid(); ShowIssueBalloon(art, text); })); } catch { }
         }
