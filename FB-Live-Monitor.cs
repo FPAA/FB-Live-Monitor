@@ -2832,8 +2832,7 @@ namespace FbMonitorNative
         private TextBox issueSearch;
         private Label issuesExportPath, payloadExportPath, eventsExportPath, tr064ExportPath;
         private Panel tr064Tab;
-        private DataGridView dgTr064;
-        private TextBox tr064Search, tr064Detail;
+        private TextBox tr064Search, tr064View;
         private readonly List<string[]> tr064Rows = new List<string[]>();
         private string selectedPayloadKey;
         private bool payloadSyncing;
@@ -3821,32 +3820,16 @@ namespace FbMonitorNative
                                           "FRITZBox events (from the box log) - with search and HTML export.");
             // TR-064: alle auslesbaren Box-Informationen gesammelt
             tr064Tab = new Panel { BackColor = Theme.Card, ForeColor = Theme.TextColor };
-            dgTr064 = MakeGrid("Bereich", "Name", "Wert");
-            SetHeader(dgTr064, 0, "Bereich", "Area");
-            SetHeader(dgTr064, 1, "Name", "Name");
-            SetHeader(dgTr064, 2, "Wert", "Value");
-            dgTr064.Columns[0].FillWeight = 45;
-            dgTr064.Columns[1].FillWeight = 80;
-            dgTr064.Columns[2].FillWeight = 150;
-            dgTr064.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
-            dgTr064.MultiSelect = false;
-            dgTr064.Font = new Font("Segoe UI", 10);
-            tr064Detail = new TextBox
+            tr064View = new TextBox
             {
-                Multiline = true, ReadOnly = true, Dock = DockStyle.Bottom, Height = 140,
+                Multiline = true, ReadOnly = true, Dock = DockStyle.Fill,
                 BackColor = Theme.Input, ForeColor = Theme.TextColor,
-                Font = new Font("Consolas", 9), ScrollBars = ScrollBars.Both, WordWrap = false
+                Font = new Font("Consolas", 9.5f), ScrollBars = ScrollBars.Both, WordWrap = false
             };
-            SetText(tr064Detail, "Zeile auswählen, um den vollständigen Wert zu sehen.", "Select a row to see the full value.");
-            dgTr064.SelectionChanged += delegate
-            {
-                if (dgTr064.CurrentRow == null || !(dgTr064.CurrentRow.Tag is string[])) return;
-                string[] v = (string[])dgTr064.CurrentRow.Tag;
-                tr064Detail.Text = v[0] + " · " + v[1] + Environment.NewLine + Environment.NewLine + v[2];
-            };
+            SetText(tr064View, "Keine TR-064-Werte gelesen - nach dem Verbinden verfügbar.",
+                               "No TR-064 values read - available after connecting.");
             Panel tpanel = new Panel { Dock = DockStyle.Fill };
-            tpanel.Controls.Add(dgTr064);
-            tpanel.Controls.Add(tr064Detail);
+            tpanel.Controls.Add(tr064View);
             FlowLayoutPanel ttools = new FlowLayoutPanel
             {
                 Dock = DockStyle.Top, Height = 30, WrapContents = false, BackColor = Theme.Card,
@@ -3858,7 +3841,7 @@ namespace FbMonitorNative
             SetText(tlabel, "Suche:", "Search:");
             tr064Search = new TextBox { Width = 160, BackColor = Theme.Input, ForeColor = Theme.TextColor,
                 Font = new Font("Segoe UI", 9), BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(2, 1, 2, 1) };
-            tr064Search.TextChanged += delegate { FillTr064Grid(); };
+            tr064Search.TextChanged += delegate { FillTr064View(); };
             SetTip(filterTip, tr064Search, "TR-064-Werte durchsuchen", "Search TR-064 values");
             Button texport = new Button { FlatStyle = FlatStyle.Flat, Height = 24, Width = 130,
                 BackColor = Theme.Btn, ForeColor = Theme.TextColor, Margin = new Padding(6, 1, 2, 1) };
@@ -4040,7 +4023,7 @@ namespace FbMonitorNative
             f.Load += delegate
             {
                 Theme.ApplyWindow(f);
-                Theme.ApplyScroll(dgIssues, issueDetail, dgPayload, payloadDetail, dgBoxEvents, boxEventDetail, dgTr064, tr064Detail);
+                Theme.ApplyScroll(dgIssues, issueDetail, dgPayload, payloadDetail, dgBoxEvents, boxEventDetail, tr064View);
             };
             f.ResizeEnd += delegate
             {
@@ -4079,7 +4062,7 @@ namespace FbMonitorNative
             analyseForm.Activate();
             UiTick(this, EventArgs.Empty);   // sofort frisch fuellen
             FillBoxEventsGrid();
-            FillTr064Grid();
+            FillTr064View();
         }
 
         [System.Runtime.InteropServices.DllImport("iphlpapi.dll")]
@@ -4129,7 +4112,7 @@ namespace FbMonitorNative
                 Theme.ApplyWindow(analyseForm);
                 ShowAnalysePage(analysePage);
                 if (analysePages != null) analysePages.BackColor = Theme.Bg;
-                Theme.ApplyScroll(dgIssues, issueDetail, dgPayload, payloadDetail, dgBoxEvents, boxEventDetail, dgTr064, tr064Detail);
+                Theme.ApplyScroll(dgIssues, issueDetail, dgPayload, payloadDetail, dgBoxEvents, boxEventDetail, tr064View);
                 analyseForm.Invalidate(true);
             }
         }
@@ -6265,9 +6248,20 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             Uri u;
             try { u = new Uri(box); }
             catch { return res; }
+            // fritzbox.local liefert hier keine SOAP-Antwort -> private IPv4 verwenden
+            string host = u.Host;
+            IPAddress parsed;
+            if (!IPAddress.TryParse(host, out parsed))
+                try
+                {
+                    IPAddress v4 = Dns.GetHostAddresses(host).FirstOrDefault(a =>
+                        a.AddressFamily == AddressFamily.InterNetwork && Tools.IsPrivate(a.ToString()));
+                    if (v4 != null) host = v4.ToString();
+                }
+                catch { }
             string urn = service.StartsWith("urn:", StringComparison.OrdinalIgnoreCase)
                 ? service : "urn:schemas-upnp-org:service:" + service;
-            string url = u.Scheme + "://" + u.Host + ":49000/upnp/control/" + control;
+            string url = u.Scheme + "://" + host + ":49000/upnp/control/" + control;
             string soap = "<?xml version=\"1.0\" encoding=\"utf-8\"?>" +
                 "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" " +
                 "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">" +
@@ -6351,7 +6345,7 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                 if (boxOnlineSince != DateTime.MinValue)
                     tr064Rows.Add(new string[] { "Box", Lang.T("Online seit", "Online since"),
                         boxOnlineSince.ToString("dd.MM.yyyy HH:mm", De) });
-                FillTr064Grid();
+                FillTr064View();
             }));
         }
 
@@ -6979,26 +6973,41 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             dgBoxEvents.ResumeLayout();
         }
 
-        private void FillTr064Grid()
+        private void FillTr064View()
         {
-            if (dgTr064 == null) return;
-            dgTr064.SuspendLayout();
-            dgTr064.Rows.Clear();
+            if (tr064View == null) return;
             string term = tr064Search != null ? tr064Search.Text.Trim() : "";
-            int shown = 0;
+            StringBuilder outText = new StringBuilder();
+            StringBuilder block = new StringBuilder();
+            string area = null;
             foreach (string[] r in tr064Rows)
             {
                 if (term.Length > 0 && (r[0] + " " + r[1] + " " + r[2]).IndexOf(term, StringComparison.OrdinalIgnoreCase) < 0)
                     continue;
-                int row = dgTr064.Rows.Add(r[0], r[1], r[2]);
-                dgTr064.Rows[row].Tag = r;
-                shown++;
+                if (r[0] != area)
+                {
+                    if (block.Length > 0)
+                    {
+                        if (outText.Length > 0) outText.AppendLine();
+                        outText.Append(block.ToString().TrimEnd());
+                        block.Clear();
+                    }
+                    area = r[0];
+                    block.AppendLine(area.ToUpperInvariant());
+                    block.AppendLine(new string('─', 46));
+                }
+                string name = r[1].Length > 30 ? r[1].Substring(0, 30) : r[1];
+                block.Append("  ").Append(name.PadRight(32)).Append(" : ").AppendLine(r[2]);
             }
-            if (shown == 0)
-                dgTr064.Rows.Add("-", "-", Lang.T(
-                    term.Length > 0 ? "Keine passenden TR-064-Werte" : "Keine TR-064-Werte gelesen - nach dem Verbinden verfügbar",
-                    term.Length > 0 ? "No matching TR-064 values" : "No TR-064 values read - available after connecting"));
-            dgTr064.ResumeLayout();
+            if (block.Length > 0)
+            {
+                if (outText.Length > 0) outText.AppendLine();
+                outText.Append(block.ToString().TrimEnd());
+            }
+            if (outText.Length == 0)
+                outText.Append(Lang.T(term.Length > 0 ? "Keine passenden TR-064-Werte" : "Keine TR-064-Werte gelesen - nach dem Verbinden verfügbar",
+                                      term.Length > 0 ? "No matching TR-064 values" : "No TR-064 values read - available after connecting"));
+            if (tr064View.Text != outText.ToString()) tr064View.Text = outText.ToString();
         }
 
         private void AppendLog(string line)
