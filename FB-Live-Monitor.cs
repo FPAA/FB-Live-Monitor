@@ -4592,7 +4592,9 @@ namespace FbMonitorNative
                     else if (k == "text" || k == "message" || k == "msg" || k == "description" || k == "ereignis") text = v;
                 }
                 if (text.Length > 0)
-                    res.Add(new string[] { FormatBoxTime(rawDate, rawTime), BoxEventCategory(art + " " + text), text });
+                    res.Add(new string[] { FormatBoxTime(rawDate, rawTime),
+                        BoxEventCategory(art + " " + text),
+                        text.Replace("FRITZ!Box", "FRITZBox").Replace("FRITZ!OS", "FRITZOS") });
                 foreach (object v in d.Values) WalkBoxEvents(v, res, depth + 1);
             }
             else
