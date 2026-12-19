@@ -4470,7 +4470,9 @@ namespace FbMonitorNative
                 {
                     boxEvents.Clear();
                     boxEvents.AddRange(parsed);
+                    ApplyBoxConnectionInfo();
                     FillBoxEventsGrid();
+                    UpdateTitle();
                 }));
             }
             catch (Exception ex) { Log("FB-Ereignisse nicht lesbar: " + ex.Message); }
@@ -4503,6 +4505,25 @@ namespace FbMonitorNative
             {
                 IEnumerable<object> list = node as IEnumerable<object>;
                 if (list != null) foreach (object v in list) WalkBoxEvents(v, res, depth + 1);
+            }
+        }
+
+        // Zeitpunkt und IP aus dem Box-Log: "... Internetverbindung wurde erfolgreich hergestellt. IP-Adresse: x"
+        private void ApplyBoxConnectionInfo()
+        {
+            foreach (string[] ev in boxEvents)
+            {
+                if (ev[2].IndexOf("Internetverbindung wurde erfolgreich hergestellt", StringComparison.OrdinalIgnoreCase) < 0)
+                    continue;
+                Match ip = Regex.Match(ev[2], @"IP-Adresse:\s*(\d{1,3}(?:\.\d{1,3}){3})");
+                if (ip.Success) publicIp = ip.Groups[1].Value;
+                Match dat = Regex.Match(ev[0], @"\d{1,2}\.\d{1,2}\.\d{2,4}");
+                Match tim = Regex.Match(ev[0], @"\d{1,2}:\d{2}(?::\d{2})?");
+                DateTime dt;
+                if (dat.Success && tim.Success &&
+                    DateTime.TryParse(dat.Value + " " + tim.Value, De, DateTimeStyles.None, out dt))
+                    boxOnlineSince = dt;
+                break;   // neueste Verbindung zuerst
             }
         }
 
@@ -4562,6 +4583,23 @@ namespace FbMonitorNative
             return sid;
         }
 
+        // Anzahl aktiver Geraete aus den Box-Daten, falls TR-064 Hosts1 nicht erreichbar ist
+        private void TryBoxDeviceCount(string json)
+        {
+            if (string.IsNullOrEmpty(json)) return;
+            Match n = Regex.Match(json, "\"([^\"]*activ[^\"]*)\"\\s*:\\s*(\\d{1,3})", RegexOptions.IgnoreCase);
+            int count;
+            if (n.Success && int.TryParse(n.Groups[2].Value, out count) && count > 0 && count < 300)
+            {
+                boxActiveCount = count;
+                return;
+            }
+            HashSet<string> found = new HashSet<string>();
+            foreach (Match m in Regex.Matches(json, "([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})"))
+                found.Add(m.Groups[1].Value.ToUpperInvariant());
+            if (found.Count > boxActiveCount) boxActiveCount = found.Count;
+        }
+
         private void LoadDeviceNames(string box, string sid)
         {
             try
@@ -4576,6 +4614,7 @@ namespace FbMonitorNative
                     try
                     {
                         string json = PostText(box + "/data.lua", sid, page, 8000);
+                        TryBoxDeviceCount(json);
                         WalkNames(js.DeserializeObject(json), names, macs);
                         if (macs.Count == 0)
                         {
@@ -6038,15 +6077,18 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
         {
             string ipPart = string.IsNullOrEmpty(publicIp) ? "" :
                 (IsPublicIPv4(publicIp) ? " | IP " + publicIp : " | WAN " + publicIp);
-            Text = "FBLM" +
-                   " | " + Lang.T("Geräte", "Devices") + ": " + state.HostCount() +
-                   (boxActiveCount > 0 ? " (" + Lang.T("Box", "Box") + ": " + boxActiveCount + ")" : "") +
-                   ipPart +
-                   " | " + Lang.T("Gesamtlaufzeit", "Total uptime") + ": " +
-                   (string.IsNullOrEmpty(boxUptimeValue) ? "–" : boxUptimeValue) +
-                    (boxOnlineSince == DateTime.MinValue ? "" :
-                     " | " + Lang.T("Online seit", "Online since") + " " +
-                     boxOnlineSince.ToString("dd.MM.yyyy HH:mm", De));
+            StringBuilder t = new StringBuilder();
+            t.Append(Lang.T("Geräte", "Devices")).Append(": ").Append(state.HostCount());
+            if (boxActiveCount > 0)
+                t.Append(" (").Append(Lang.T("Box", "Box")).Append(": ").Append(boxActiveCount).Append(')');
+            t.Append(ipPart);
+            if (boxOnlineSince != DateTime.MinValue)
+                t.Append(" | ").Append(Lang.T("Online seit", "Online since")).Append(' ')
+                 .Append(boxOnlineSince.ToString("dd.MM.yyyy HH:mm", De));
+            t.Append(" | ").Append(Lang.T("Gesamtlaufzeit", "Total uptime")).Append(": ")
+             .Append(string.IsNullOrEmpty(boxUptimeValue) ? "-" : boxUptimeValue);
+            t.Append(" | FBLM");
+            Text = t.ToString();
         }
 
         // WAN-Info und aktive Geraete lokal von der FRITZBox (TR-064, Port 49000)
