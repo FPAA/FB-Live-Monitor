@@ -7338,12 +7338,6 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
         }
 
         // Gerätedaten aus GERAETELISTE + SPERREN: Name, IP, MAC, Profil, WAN
-        private static string CutText(string s, int max)
-        {
-            s = s ?? "";
-            return s.Length > max ? s.Substring(0, max) : s;
-        }
-
         private static string[] DeviceFields(string[] r, Dictionary<string, string> blocks)
         {
             string[] parts = (r[2] ?? "").Split(new string[] { " · " }, StringSplitOptions.None);
@@ -7371,7 +7365,7 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             string term = tr064Search != null ? tr064Search.Text.Trim() : "";
             StringBuilder outText = new StringBuilder();
 
-            // Geräteliste: Name / IP / MAC / Profil / WAN untereinander - ganz oben
+            // Geräteliste: Name / IP / MAC / Profil / WAN nebeneinander, ungekürzt - ganz oben
             Dictionary<string, string> blocks = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (string[] r in tr064Rows)
                 if (r[0] == "SPERREN") blocks[r[1]] = r[2];
@@ -7384,14 +7378,19 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                 if (!top)
                 {
                     outText.AppendLine(Lang.T("GERÄTE", "DEVICES"));
-                    outText.AppendLine(new string('─', 46));
+                    outText.AppendLine(new string('─', 100));
+                    outText.Append("  ").Append(Lang.T("Name", "Name").PadRight(22))
+                         .Append("IP".PadRight(18))
+                         .Append("MAC".PadRight(20))
+                         .Append(Lang.T("Profil", "Profile").PadRight(16))
+                         .Append(Lang.T("WAN", "WAN")).AppendLine();
                     top = true;
                 }
-                outText.Append("  ").AppendLine(v[0]);
-                outText.Append("    ").Append(Lang.T("IP:", "IP:")).Append(" ").AppendLine(v[1]);
-                outText.Append("    ").Append("MAC:").Append(" ").AppendLine(v[2]);
-                outText.Append("    ").Append(Lang.T("Profil:", "Profile:")).Append(" ").AppendLine(v[3]);
-                outText.Append("    ").Append("WAN:").Append(" ").AppendLine(v[4]);
+                outText.Append("  ").Append(v[0].PadRight(22))
+                     .Append(v[1].PadRight(18))
+                     .Append(v[2].PadRight(20))
+                     .Append(v[3].PadRight(16))
+                     .AppendLine(v[4]);
             }
 
             // übrige Abschnitte
