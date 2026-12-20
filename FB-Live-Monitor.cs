@@ -2824,7 +2824,7 @@ namespace FbMonitorNative
         private int heldIssues;
         private Panel issuesTab;               // Probleme-Seite im Analysen-Fenster
         private Form analyseForm;              // Extrafenster: Probleme + Payload
-        private Form fbForm;                   // Extrafenster: Ereignisse, TR-064, Mitschnitt
+        private Form fbForm;                   // Extrafenster: Ereignisse, TR-064, Mitschnitt-Button
         private Panel fbPages;
         private Button[] fbNav;
         private int fbPage;
@@ -3310,15 +3310,9 @@ namespace FbMonitorNative
                 Margin = new Padding(6, 13, 0, 0), BackColor = Theme.Btn, ForeColor = Theme.TextColor
             };
             ToolTip fbTip = new ToolTip();
-            SetTip(fbTip, btnFbWeb, "Öffnet ein maximiertes Fenster mit FB-Ereignissen, TR-064 und eingebetteter Mitschnittseite (extern als Backup).",
-                                    "Opens a maximized window with box events, TR-064 and the embedded capture page (external as backup).");
-            btnFbWeb.Click += delegate { OpenBoxCapture(0); };
-            ContextMenuStrip fbMenu = new ContextMenuStrip();
-            ToolStripMenuItem miFbOpen = new ToolStripMenuItem(Lang.T("FB-Ereignisse & TR-064 öffnen", "Open box events & TR-064"));
-            miFbOpen.Click += delegate { ShowFbWindow(-1); };
-            fbMenu.Items.Add(miFbOpen);
-            btnFbWeb.ContextMenuStrip = fbMenu;
-            langActions.Add(delegate { miFbOpen.Text = Lang.T("FB-Ereignisse & TR-064 öffnen", "Open box events & TR-064"); });
+            btnFbWeb.Click += delegate { ShowFbWindow(-1); };
+            SetTip(fbTip, btnFbWeb, "Öffnet ein maximiertes Fenster mit FB-Ereignissen, TR-064 und einem Button für den Mitschnitt im Browser.",
+                                    "Opens a maximized window with box events, TR-064 and a button for the capture in the browser.");
             bar.Controls.Add(btnFbWeb);
             Button btnInfo = new Button
             {
@@ -6044,7 +6038,7 @@ Protokoll / Pakete / Volumen / Zuletzt / Land (Flagge) = Details.
 Erkennbare Dienste: DNS (mit DNS-Server), DoT (DNS over TLS, Port 853), DoH (DNS over HTTPS an dns.google/cloudflare-dns.com), mDNS (Dienste wie _airplay._tcp.local) und SSDP (UPnP-Geraetebeschreibungen).
 Unter dem Verbindungs-Fenster stehen der Protokoll-Balken, die Prozent-Verteilung und die Zeile DNS-Server im Einsatz (alle aktuell genutzten DNS-Server, bis zu vier angezeigt).
 
-• Klick auf ein Gerät filtert die Tabelle auf diesen Client. Klick auf dasselbe Gerät oder auf den Button Filter: alle hebt den Filter auf. Doppelklick öffnet das Geräteprofil. Oben stehen Start und Info, darunter Analysen und FB; die fünf Optionen liegen in zwei Zeilen daneben. Ein Klick auf FB öffnet die Mitschnittseite der Box im Browser; Rechtsklick öffnet das maximierte Fenster mit FB-Ereignissen und TR-064.
+• Klick auf ein Gerät filtert die Tabelle auf diesen Client. Klick auf dasselbe Gerät oder auf den Button Filter: alle hebt den Filter auf. Doppelklick öffnet das Geräteprofil. Oben stehen Start und Info, darunter Analysen und FB; die fünf Optionen liegen in zwei Zeilen daneben. Ein Klick auf FB öffnet das maximierte Fenster mit FB-Ereignissen, TR-064 und einem Mitschnitt-Button, der die Mitschnittseite im Browser aufruft.
 • Das Suchfeld über der Tabelle durchsucht alle Verbindungen nach Name, Domain, IP oder Protokoll.
 • Klick auf einen Spaltenkopf sortiert; ein Pfeil zeigt die Richtung, nochmal klicken kehrt sie um. Sortierung und Scrollposition bleiben beim Aktualisieren erhalten.
 • HTML-Export speichert die Verbindungen und die Prozent-Verteilung als HTML-Datei im Rechner-Unterordner (nur lokal).
@@ -6162,7 +6156,7 @@ Protocol / Packets / Volume / Last / Country (flag) = details.
 Recognised services: DNS (with DNS server), DoT (port 853), DoH (dns.google/cloudflare-dns.com), mDNS (e.g. _airplay._tcp.local) and SSDP (UPnP device descriptions).
 Below the connections are the protocol bar, the percentage distribution and the line DNS servers in use (up to four servers).
 
-• Click a device to filter; click it again or use Filter: all to clear. Double-click opens the device profile. Start and Info are on top, Analysis and FB below; the five options sit next to them in two rows. Clicking FB opens the box capture page in the browser; right-click opens the maximized window with box events and TR-064.
+• Click a device to filter; click it again or use Filter: all to clear. Double-click opens the device profile. Start and Info are on top, Analysis and FB below; the five options sit next to them in two rows. Clicking FB opens the maximized window with box events, TR-064 and a capture button that opens the box capture page in the browser.
 • The search field above the table searches all connections by name, domain, IP or protocol.
 • Click a column header to sort; click again to reverse. Sorting and scroll position survive updates.
 • HTML export saves the connections and the percentage distribution as an HTML file in the computer subfolder (local only).
@@ -7084,7 +7078,7 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             }
         }
 
-        // Eigenes maximiertes FB-Fenster: Ereignisse und TR-064
+        // Eigenes maximiertes FB-Fenster: Ereignisse, TR-064 und Mitschnitt-Button
         private void ShowFbWindow(int page)
         {
             if (fbForm != null && !fbForm.IsDisposed)
@@ -7110,15 +7104,20 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             if (tr064Tab != null) { tr064Tab.Dock = DockStyle.Fill; pages.Controls.Add(tr064Tab); }
 
             Panel nav = new Panel { Dock = DockStyle.Top, Height = 36, BackColor = Theme.Bg };
-            fbNav = new Button[2];
-            string[] navDe = { "FB-Ereignisse", "TR-064" }, navEn = { "Box events", "TR-064" };
+            fbNav = new Button[3];
+            string[] navDe = { "FB-Ereignisse", "TR-064", "Mitschnitt" },
+                     navEn = { "Box events", "TR-064", "Capture" };
             for (int i = 0; i < fbNav.Length; i++)
             {
                 Button nb = new Button { Text = Lang.T(navDe[i], navEn[i]), FlatStyle = FlatStyle.Flat,
                     Width = 160, Height = 30, Location = new Point(6 + i * 166, 2),
                     BackColor = Theme.Bg, ForeColor = Theme.TextColor, Font = new Font("Segoe UI", 9, FontStyle.Bold) };
                 int idx = i;
-                nb.Click += delegate { ShowFbPage(idx); };
+                nb.Click += delegate
+                {
+                    if (idx == 2) OpenBoxCapture(0);   // Mitschnitt immer im externen Browser
+                    else ShowFbPage(idx);
+                };
                 fbNav[i] = nb;
                 nav.Controls.Add(nb);
             }
@@ -7135,6 +7134,7 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
 
         private void ShowFbPage(int idx)
         {
+            if (idx > 1) idx = fbPage;   // Mitschnitt ist eine Aktion, keine Seite
             fbPage = idx;
             if (boxEventsTab != null) boxEventsTab.Visible = idx == 0;
             if (tr064Tab != null) tr064Tab.Visible = idx == 1;
