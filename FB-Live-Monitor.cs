@@ -4208,6 +4208,11 @@ namespace FbMonitorNative
                 h.AppendLine("<h2>FBLM - " + Lang.T("Verbindungen", "Connections") + " - " +
                              DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss", De) + "</h2>");
                 h.AppendLine(BoxInfoHtml());
+                string iface = cmbIface != null && cmbIface.SelectedItem != null ?
+                    cmbIface.SelectedItem.ToString() : savedIface;
+                if (!string.IsNullOrEmpty(iface))
+                    h.AppendLine("<p>" + WebUtility.HtmlEncode(
+                        Lang.T("Schnittstelle", "Interface") + ": " + iface) + "</p>");
                 if (dnsLabel != null && !string.IsNullOrEmpty(dnsLabel.Text))
                     h.AppendLine("<p>" + WebUtility.HtmlEncode(dnsLabel.Text) + "</p>");
                 if (pctLabels != null)
@@ -5567,6 +5572,18 @@ namespace FbMonitorNative
             return null;
         }
 
+        // Hostname aus der Box-Geraeteliste (TR-064), falls DNS/mDNS noch nichts liefern
+        private string BoxNameOf(string ip)
+        {
+            if (string.IsNullOrEmpty(ip)) return null;
+            foreach (string[] r in tr064Rows)
+            {
+                if (r[0] != "GERAETELISTE") continue;
+                if (FindIpInText(r[2]) == ip) return r[1];
+            }
+            return null;
+        }
+
         private void CheckNewDevices(List<Flow> flows)
         {
             int added = 0;
@@ -5580,7 +5597,7 @@ namespace FbMonitorNative
                     if (added < 3 && !firstDeviceCheck)
                     {
                         string n = ownIps.Contains(ip) ? Environment.MachineName :
-                                   (state.NameOf(ip) ?? state.DnsNameOf(ip));
+                                   (state.NameOf(ip) ?? state.DnsNameOf(ip) ?? BoxNameOf(ip));
                         string vend = vendorEnabled ? VendorOf(ip) : null;
                         string shown = (n != null ? n + " (" + ip + ")" : ip) +
                                        (string.IsNullOrEmpty(vend) ? "" : " · " + vend);
@@ -7104,6 +7121,7 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             if (tr064Tab != null) { tr064Tab.Dock = DockStyle.Fill; pages.Controls.Add(tr064Tab); }
 
             Panel nav = new Panel { Dock = DockStyle.Top, Height = 36, BackColor = Theme.Bg };
+            ToolTip fbNavTip = new ToolTip();
             fbNav = new Button[3];
             string[] navDe = { "FB-Ereignisse", "TR-064", "Mitschnitt" },
                      navEn = { "Box events", "TR-064", "Capture" };
@@ -7118,6 +7136,8 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                     if (idx == 2) OpenBoxCapture(0);   // Mitschnitt immer im externen Browser
                     else ShowFbPage(idx);
                 };
+                if (i == 2) SetTip(fbNavTip, nb, "Mitschnittseite der Box im Browser öffnen.",
+                                                "Open the box capture page in the browser.");
                 fbNav[i] = nb;
                 nav.Controls.Add(nb);
             }
@@ -7364,19 +7384,14 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                 if (!top)
                 {
                     outText.AppendLine(Lang.T("GERÄTE", "DEVICES"));
-                    outText.AppendLine(new string('─', 100));
-                    outText.Append("  ").Append(Lang.T("Name", "Name").PadRight(22))
-                         .Append("IP".PadRight(18))
-                         .Append("MAC".PadRight(20))
-                         .Append(Lang.T("Profil", "Profile").PadRight(16))
-                         .Append(Lang.T("WAN", "WAN")).AppendLine();
+                    outText.AppendLine(new string('─', 46));
                     top = true;
                 }
-                outText.Append("  ").Append(v[0].PadRight(22))
-                     .Append(v[1].PadRight(18))
-                     .Append(v[2].PadRight(20))
-                     .Append(v[3].PadRight(16))
-                     .AppendLine(v[4]);
+                outText.Append("  ").AppendLine(v[0]);
+                outText.Append("    ").Append(Lang.T("IP:", "IP:")).Append(" ").AppendLine(v[1]);
+                outText.Append("    ").Append("MAC:").Append(" ").AppendLine(v[2]);
+                outText.Append("    ").Append(Lang.T("Profil:", "Profile:")).Append(" ").AppendLine(v[3]);
+                outText.Append("    ").Append("WAN:").Append(" ").AppendLine(v[4]);
             }
 
             // übrige Abschnitte
