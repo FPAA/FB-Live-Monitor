@@ -28,8 +28,9 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("FB Live-Monitor")]
 [assembly: AssemblyProduct("FB Monitor")]
 [assembly: AssemblyDescription("Nativer Live-Monitor fuer den FB-Paketmitschnitt")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyInformationalVersion("1.2")]
 
 namespace FbMonitorNative
 {
@@ -3306,7 +3307,7 @@ namespace FbMonitorNative
             // FB: Mitschnitt-Seite der Box im Browser oeffnen (mit SID = schon angemeldet)
             Button btnFbWeb = new Button
             {
-                Text = "FB", Width = 88, Height = 26, FlatStyle = FlatStyle.Flat,
+                Text = "FB", Width = 48, Height = 26, FlatStyle = FlatStyle.Flat,
                 Margin = new Padding(6, 13, 0, 0), BackColor = Theme.Btn, ForeColor = Theme.TextColor
             };
             ToolTip fbTip = new ToolTip();
@@ -3972,7 +3973,7 @@ namespace FbMonitorNative
             if (analyseForm != null && !analyseForm.IsDisposed) return;
             Form f = new Form();
             analyseForm = f;
-            f.Text = Lang.T("Analysen – Probleme, Payload, FB-Ereignisse und mehr", "Analysis – issues, payload, box events and more");
+            f.Text = Lang.T("Analysen - Probleme und Payload", "Analysis - issues and payload");
             f.Icon = Icon;
             f.BackColor = Theme.Bg;
             f.ForeColor = Theme.TextColor;
@@ -4053,7 +4054,7 @@ namespace FbMonitorNative
             if (page >= 2) { ShowFbWindow(page - 2); return; }
             EnsureAnalyseForm();
             if (page >= 0) ShowAnalysePage(page);
-            analyseForm.Text = Lang.T("Analysen – Probleme, Payload, FB-Ereignisse und mehr", "Analysis – issues, payload, box events and more");
+            analyseForm.Text = Lang.T("Analysen - Probleme und Payload", "Analysis - issues and payload");
             analyseForm.Show();
             analyseForm.Activate();
             UiTick(this, EventArgs.Empty);   // sofort frisch fuellen
@@ -4392,12 +4393,36 @@ namespace FbMonitorNative
                     "</style></head><body>");
                 h.AppendLine("<h2>FBLM - TR-064</h2><p>" +
                     WebUtility.HtmlEncode(DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss", De) + " · " +
-                    tr064Rows.Count + " " + Lang.T("Werte", "values")) + "</p><table><tr>");
+                    tr064Rows.Count + " " + Lang.T("Werte", "values")) + "</p>");
+                Dictionary<string, string> blocks = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (string[] r in tr064Rows)
+                    if (r[0] == "SPERREN") blocks[r[1]] = r[2];
+                List<string[]> deviceRows = new List<string[]>();
+                foreach (string[] r in tr064Rows)
+                    if (r[0] == "GERAETELISTE") deviceRows.Add(DeviceFields(r, blocks));
+                if (deviceRows.Count > 0)
+                {
+                    h.Append("<h3>").Append(Lang.T("Geräte", "Devices")).Append("</h3><table><tr>");
+                    foreach (string col in new string[] { Lang.T("Name", "Name"), "IP", "MAC",
+                              Lang.T("Profil", "Profile"), "WAN" })
+                        h.Append("<th>").Append(WebUtility.HtmlEncode(col)).Append("</th>");
+                    h.AppendLine("</tr>");
+                    foreach (string[] v in deviceRows)
+                    {
+                        h.Append("<tr>");
+                        foreach (string field in v)
+                            h.Append("<td>").Append(WebUtility.HtmlEncode(field)).Append("</td>");
+                        h.AppendLine("</tr>");
+                    }
+                    h.AppendLine("</table>");
+                }
+                h.AppendLine("<h3>").Append(Lang.T("Weitere Werte", "Other values")).Append("</h3><table><tr>");
                 h.Append("<th>").Append(Lang.T("Bereich", "Area")).Append("</th><th>")
                  .Append(Lang.T("Name", "Name")).Append("</th><th>")
                  .Append(Lang.T("Wert", "Value")).Append("</th></tr>");
                 foreach (string[] r in tr064Rows)
                 {
+                    if (r[0] == "GERAETELISTE" || r[0] == "SPERREN") continue;
                     h.Append("<tr><td>").Append(WebUtility.HtmlEncode(r[0])).Append("</td><td>")
                      .Append(WebUtility.HtmlEncode(r[1])).Append("</td><td><pre>")
                      .Append(WebUtility.HtmlEncode(r[2])).Append("</pre></td></tr>");
@@ -5508,7 +5533,11 @@ namespace FbMonitorNative
                     knownDevices.Add(ip);
                     SaveDevices();
                     if (added < 3 && !firstDeviceCheck)
-                        Log("Neues Gerät im Netz: " + LabelOf(ip));
+                    {
+                        string msg = Lang.T("Neues Gerät im Netz: ", "New device on network: ") + LabelOf(ip);
+                        Log(msg);
+                        if (notifyEnabled) ShowIssueBalloon("Hinweis", msg);
+                    }
                     added++;
                 }
             }
@@ -5971,7 +6000,7 @@ Pro Gerät = jedes Gerät mit Hersteller und Paketanzahl. Spaltenbreiten können
 GERÄTEPROFIL (Doppelklick auf ein Gerät in Verbindungen oder Pro Gerät)
 Zeigt live: Name, IP, MAC, Hersteller, vermutetes System, Status (aktiv/Leerlauf/inaktiv), erster und letzter Kontakt, Pakete, Volumen, aktuelle Rate, Inhalte-Kategorien, erkannte Dienste (mDNS/SSDP) und genutzte DNS-Server. Zusätzlich: HTTP-User-Agent und Statuscodes, HTTP-Server-Header von Geräten im Netz, TCP-Kennzahlen (SYN/SYN-ACK/RST/SYN erneut/ohne Antwort), TLS-JA3-Fingerprint mit TLS-Version/ALPN/GREASE, DHCP-Lease mit Router/DNS/Domäne/Client-ID sowie Broadcast-/Multicast-Last (auch mDNS/SSDP-Pakete). Darunter stehen alle Ziele (nicht nur die größten) mit aufgelöstem Namen bzw. Domain, Ziel-IP, Kategorie, Protokoll, Upload, Download, Paketanzahl, Land (Flagge) und letztem Kontakt — sortierbar und per Spaltenzug breitenverstellbar. über der Zieltabelle zeigt ein kleines Chart den Aktivitätsverlauf des Geräts (2-Sekunden-Fenster); darunter stehen die Verbindungsziele mit Anzahl und Protokollfarben wie im Hauptfenster. Rechtsklick auf ein Ziel öffnet ein Menü: die IP im Standardbrowser suchen (Standard: DuckDuckGo, Suchdienst in der INI unter [Search] einstellbar), `http://IP` öffnen oder die IP kopieren. Fensterposition und -größe werden gespeichert; das Profil folgt dem hellen/dunklen Design.
 ANALYSEN-FENSTER (schmaler Button „Analysen“ unter den Buttons Start/FB/Info; auch per Klick auf eine Windows-Benachrichtigung): eigene große Ansicht mit den Bereichen Probleme, Payload, FB-Ereignisse und TR-064 (umschaltbar per Button) — alles ausführlich auf einem Blick. Position und Größe werden gespeichert; beide Zusatzfenster öffnen standardmäßig maximiert und folgen dem hellen/dunklen Design.
-Probleme = gesammelte Fehler und Warnungen (neueste zuerst), farblich nach Schwere. Rechtsklick auf eine Meldung zeigt Details (Gerät, Fakten, passende Verbindungen, Log-Auszug), filtert das Gerät, öffnet sein Profil, springt ins Log oder kopiert die Meldung. Der Probleme-Export speichert alle Meldungen als HTML-Datei im Rechner-Unterordner; Einträge werden nicht automatisch gelöscht, das Suchfeld filtert nach Text, Art oder Uhrzeit. Auch auffällige Pakete werden gemeldet: ICMP nicht erreichbar/Redirect/Zeitüberschreitung sowie DNS-Fehler (z. B. NXDOMAIN). DoH-/DoT-Hinweise zeigen, wenn ein Gerät verschlüsseltes DNS an einen externen Anbieter richtet — je Gerät und Ziel nur einmal. Ein MAC-Wechsel bei derselben IP (etwa durch Zufalls-MAC) wird ebenfalls als Hinweis gemeldet. Weitere Hinweise: Portscan (viele Ports in 10 Sekunden), SYN ohne SYN-ACK, RST ohne Verbindung, HTTP-5xx-Fehler und ein zweiter DHCP-Server im Netz. Ist oben 'Melden' aktiviert, erscheint jedes neue Problem zusätzlich als Windows-Benachrichtigung neben der Uhr — auch bei minimiertem Fenster; ein Klick auf die Meldung öffnet das Analysen-Fenster mit der Register Probleme.
+Probleme = gesammelte Fehler und Warnungen (neueste zuerst), farblich nach Schwere. Rechtsklick auf eine Meldung zeigt Details (Gerät, Fakten, passende Verbindungen, Log-Auszug), filtert das Gerät, öffnet sein Profil, springt ins Log oder kopiert die Meldung. Der Probleme-Export speichert alle Meldungen als HTML-Datei im Rechner-Unterordner; Einträge werden nicht automatisch gelöscht, das Suchfeld filtert nach Text, Art oder Uhrzeit. Auch auffällige Pakete werden gemeldet: ICMP nicht erreichbar/Redirect/Zeitüberschreitung sowie DNS-Fehler (z. B. NXDOMAIN). DoH-/DoT-Hinweise zeigen, wenn ein Gerät verschlüsseltes DNS an einen externen Anbieter richtet — je Gerät und Ziel nur einmal. Ein MAC-Wechsel bei derselben IP (etwa durch Zufalls-MAC) wird ebenfalls als Hinweis gemeldet. Weitere Hinweise: Portscan (viele Ports in 10 Sekunden), SYN ohne SYN-ACK, RST ohne Verbindung, HTTP-5xx-Fehler und ein zweiter DHCP-Server im Netz. Ist oben 'Melden' aktiviert, erscheint jedes neue Problem und jedes neue Gerät zusätzlich als Windows-Benachrichtigung neben der Uhr — auch bei minimiertem Fenster; ein Klick auf die Meldung öffnet das Analysen-Fenster mit der Register Probleme.
 FB-Ereignisse = Meldungen aus dem Box-Log (Oberfläche #/log), gelesen über data.lua?page=log mit der bestehenden Sitzung, etwa einmal pro Minute aktualisiert — mit Suche und HTML-Export.
 TR-064 zeigt außerdem die Geräteliste der Box und Kindersicherungs-Sperren; im Geräteprofil stehen WLAN-Tempo, Signalstärke und Kanalbreite.
 
@@ -6089,7 +6118,7 @@ Per device = each device with vendor and packet count. Column widths are adjusta
 DEVICE PROFILE (double-click a device in Connections or Per device)
 Shows live: name, IP, MAC, vendor, suspected system, status, first and last contact, packets, volume, current rate, content categories, detected services and DNS servers. Also HTTP user agent/status codes, HTTP server headers of devices in the network, TCP counters (SYN/SYN-ACK/RST/retries/no reply), TLS JA3 fingerprint with version/ALPN/GREASE, DHCP lease with router/DNS/domain/client ID and broadcast/multicast load. Below are ALL destinations with resolved name/domain, IP, category, protocol, upload, download, packets, country (flag) and last contact - sortable and resizable. A small chart above the destination table shows the device activity over time (2-second intervals); below it the number of destinations and protocol colours as in the main window. Right-click a destination: search the IP in the default browser (DuckDuckGo by default, configurable under [Search] in the INI), open http://IP or copy the IP. Window position and size are saved; both extra windows open maximized by default and follow the light/dark theme.
 ANALYSIS WINDOW (narrow 'Analysis' button below the Start/FB/Info buttons; also via clicking a Windows notification): a large separate view with the Issues, Payload, Box events and TR-064 sections (switch with buttons) - everything in detail at a glance. Position and size are saved, the window follows the light/dark theme.
-Issues = collected errors and warnings (newest first), coloured by severity. Right-click an issue shows details (device, facts, related connections, log excerpt), filters the device, opens its profile, jumps to the log or copies the message. The issues export saves all messages as an HTML file in the computer subfolder; entries are never deleted automatically, the search box filters by text, type or time. Unusual packets are reported too: ICMP unreachable/redirect/time exceeded and DNS errors (e.g. NXDOMAIN). DoH/DoT hints show encrypted DNS at an external provider - once per device and target. MAC changes on the same IP, port scans (many ports in 10 seconds), SYN without SYN-ACK, RST without connection, HTTP 5xx errors and a second DHCP server are reported as well. With 'Notify' enabled in the header, every new issue also appears as a Windows notification near the clock - even when minimized; clicking the message opens the analysis window on the Issues tab.
+Issues = collected errors and warnings (newest first), coloured by severity. Right-click an issue shows details (device, facts, related connections, log excerpt), filters the device, opens its profile, jumps to the log or copies the message. The issues export saves all messages as an HTML file in the computer subfolder; entries are never deleted automatically, the search box filters by text, type or time. Unusual packets are reported too: ICMP unreachable/redirect/time exceeded and DNS errors (e.g. NXDOMAIN). DoH/DoT hints show encrypted DNS at an external provider - once per device and target. MAC changes on the same IP, port scans (many ports in 10 seconds), SYN without SYN-ACK, RST without connection, HTTP 5xx errors and a second DHCP server are reported as well. With 'Notify' enabled in the header, every new issue and every new device also appears as a Windows notification near the clock - even when minimized; clicking the message opens the analysis window on the Issues tab.
 Box events = messages from the box log (UI #/log), read via data.lua?page=log with the existing session and refreshed about once a minute - with search and HTML export.
 TR-064 also shows the box device list and parental-control blocks; the device profile includes Wi-Fi speed, signal strength and channel width.
 
@@ -6131,9 +6160,9 @@ The box password is never stored or written; the session ID (SID) stays in memor
 The suspected operating system is derived passively from DHCP options, mDNS/SSDP text and the TTL value. TCP flags, TLS ClientHello (JA3), HTTP headers, DHCP lease options and broadcast counters are read only from the live capture. No devices are pinged or actively scanned and no extra queries are sent to the box; random MACs are detected only from the locally administered bit of the MAC address. DNS answers (A/AAAA) are kept in memory as IP-to-domain mappings for name resolution; this mapping is not stored. The right-click menu in the device profile opens the default browser only on your explicit action; without a click nothing leaves the PC."
             };
             string[] texts = Lang.English ? textsEn : textsDe;
-            // Version = Build-Datum/-Uhrzeit der EXE
+            // Version = Release-Nummer - Build-Datum/-Uhrzeit der EXE
             texts[0] = texts[0].Replace("{VERSION}",
-                File.GetLastWriteTime(Application.ExecutablePath).ToString("yy.MM.dd HH:mm", De));
+                "1.2 - " + File.GetLastWriteTime(Application.ExecutablePath).ToString("yy.MM.dd HH:mm", De));
             using (Form h = new Form())
             {
                 h.Text = Lang.T("Hilfe - FB-Live-Monitor", "Help - FB-Live-Monitor");
@@ -6965,6 +6994,19 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             if (box.Length == 0) box = "http://192.168.1.1";
             if (!box.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
                 !box.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) box = "http://" + box;
+            // Der eingebettete IE-Browser loest .local nicht auf -> private IPv4 verwenden
+            try
+            {
+                Uri bu = new Uri(box);
+                IPAddress bip;
+                if (!IPAddress.TryParse(bu.Host, out bip))
+                {
+                    IPAddress v4 = Dns.GetHostAddresses(bu.Host).FirstOrDefault(a =>
+                        a.AddressFamily == AddressFamily.InterNetwork && Tools.IsPrivate(a.ToString()));
+                    if (v4 != null) box = bu.Scheme + "://" + v4;
+                }
+            }
+            catch { }
             string q = string.IsNullOrEmpty(currentSid) ? "" : "sid=" + Uri.EscapeDataString(currentSid);
             // /html/capture.html ist auf aktueller FRITZ!OS nur ein Shim auf /?lp=cap
             if (mode == 0) return box + "/?lp=cap" + (q.Length == 0 ? "" : "&" + q);
@@ -6999,7 +7041,7 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             }
             Form f = new Form();
             fbForm = f;
-            f.Text = Lang.T("FRITZBox – Ereignisse, TR-064 & Mitschnitt", "FRITZBox - events, TR-064 & capture");
+            f.Text = Lang.T("FB - Ereignisse und TR-064", "FB - events and TR-064");
             f.Icon = Icon;
             f.BackColor = Theme.Bg;
             f.ForeColor = Theme.TextColor;
@@ -7051,8 +7093,11 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                 if (ev.CloseReason == CloseReason.UserClosing) { ev.Cancel = true; f.Hide(); }
             };
             ShowFbPage(page >= 0 ? page : fbPage);
-            try { fbBrowser.Navigate(BoxCaptureUrl(0)); }
-            catch (Exception ex) { Status(Lang.T("Mitschnitt konnte nicht geladen werden: ", "Capture could not be loaded: ") + ex.Message); }
+            f.Shown += delegate
+            {
+                try { fbBrowser.Navigate(BoxCaptureUrl(0)); }
+                catch (Exception ex) { Status(Lang.T("Mitschnitt konnte nicht geladen werden: ", "Capture could not be loaded: ") + ex.Message); }
+            };
             f.Show();
         }
 
@@ -7241,51 +7286,55 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             dgBoxEvents.ResumeLayout();
         }
 
+        // Gerätedaten aus GERAETELISTE + SPERREN: Name, IP, MAC, Profil, WAN
+        private static string[] DeviceFields(string[] r, Dictionary<string, string> blocks)
+        {
+            string[] parts = (r[2] ?? "").Split(new string[] { " · " }, StringSplitOptions.None);
+            string ip = parts.Length > 1 ? parts[1] : FindIpInText(r[2]);
+            string mac = parts.Length > 2 ? parts[2] : "-";
+            string block;
+            if (!blocks.TryGetValue(r[1], out block) && ip != null)
+                foreach (KeyValuePair<string, string> kv in blocks)
+                    if (FindIpInText(kv.Value) == ip || kv.Key == ip) { block = kv.Value; break; }
+            string profil = "-", wan = "-";
+            if (block != null)
+                foreach (string p in block.Split(new string[] { " · " }, StringSplitOptions.None))
+                {
+                    if (p.StartsWith("WAN ")) wan = p;
+                    else if (p.StartsWith("Profil ") || p.StartsWith("Profile ")) profil = p;
+                }
+            string active = parts.Length > 0 ? parts[0] : "";
+            return new string[] { r[1] + (active.Length > 0 ? " (" + active + ")" : ""),
+                ip ?? "-", mac, profil, wan };
+        }
+
         private void FillTr064View()
         {
             if (tr064View == null) return;
             string term = tr064Search != null ? tr064Search.Text.Trim() : "";
             StringBuilder outText = new StringBuilder();
 
-            // Geräteliste und Sperren nebeneinander - ganz oben
-            Dictionary<string, string[]> combined = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+            // Geräteliste: Name / IP / MAC / Profil / WAN untereinander - ganz oben
+            Dictionary<string, string> blocks = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (string[] r in tr064Rows)
-                if (r[0] == "GERAETELISTE") combined[r[1]] = new string[] { r[2], null };
-            foreach (string[] r in tr064Rows)
-            {
-                if (r[0] != "SPERREN") continue;
-                string[] target;
-                if (combined.TryGetValue(r[1], out target)) target[1] = r[2];
-                else
-                {
-                    string ip = FindIpInText(r[1]) ?? FindIpInText(r[2]);
-                    if (ip != null)
-                        foreach (KeyValuePair<string, string[]> kv in combined)
-                            if (FindIpInText(kv.Value[0]) == ip) { target = kv.Value; break; }
-                    if (target == null) { target = new string[] { "-", null }; combined[r[1]] = target; }
-                    target[1] = r[2];
-                }
-            }
-            List<string> keys = new List<string>(combined.Keys);
-            keys.Sort(StringComparer.OrdinalIgnoreCase);
+                if (r[0] == "SPERREN") blocks[r[1]] = r[2];
             bool top = false;
-            foreach (string k in keys)
+            foreach (string[] r in tr064Rows)
             {
-                string[] v = combined[k];
-                string line = k + " " + v[0] + " " + (v[1] ?? "");
-                if (term.Length > 0 && line.IndexOf(term, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                if (r[0] != "GERAETELISTE") continue;
+                string[] v = DeviceFields(r, blocks);
+                if (term.Length > 0 && string.Join(" ", v).IndexOf(term, StringComparison.OrdinalIgnoreCase) < 0) continue;
                 if (!top)
                 {
-                    outText.AppendLine(Lang.T("GERÄTE & SPERREN", "DEVICES & BLOCKS"));
-                    outText.AppendLine(new string('─', 100));
-                    outText.Append("  ").Append(Lang.T("Gerät", "Device").PadRight(38))
-                         .Append(Lang.T("Sperre", "Block")).AppendLine();
+                    outText.AppendLine(Lang.T("GERÄTE", "DEVICES"));
+                    outText.AppendLine(new string('─', 46));
                     top = true;
                 }
-                string left = k.Length > 36 ? k.Substring(0, 36) : k;
-                string right = v[1] ?? "-";
-                if (right.Length > 60) right = right.Substring(0, 60);
-                outText.Append("  ").Append(left.PadRight(38)).Append(right).AppendLine();
+                outText.Append("  ").AppendLine(v[0]);
+                outText.Append("    ").Append(Lang.T("IP:", "IP:")).Append(" ").AppendLine(v[1]);
+                outText.Append("    ").Append("MAC:").Append(" ").AppendLine(v[2]);
+                outText.Append("    ").Append(Lang.T("Profil:", "Profile:")).Append(" ").AppendLine(v[3]);
+                outText.Append("    ").Append("WAN:").Append(" ").AppendLine(v[4]);
             }
 
             // übrige Abschnitte
