@@ -16,6 +16,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
+using Microsoft.Win32;
 using System.Net.Sockets;
 using System.Reflection;
 using System.Security.Cryptography;
@@ -4155,6 +4156,29 @@ namespace FbMonitorNative
         }
 
         // HTML-Export der Verbindungen und der Verteilung (nur lokal, kein Webserver)
+        // Box-Stammdaten fuer den Kopf aller HTML-Exporte
+        private string BoxInfoHtml()
+        {
+            StringBuilder s = new StringBuilder();
+            if (!string.IsNullOrEmpty(boxModelName)) s.Append(WebUtility.HtmlEncode(boxModelName));
+            if (!string.IsNullOrEmpty(boxFirmware))
+            {
+                if (s.Length > 0) s.Append(" · ");
+                s.Append(WebUtility.HtmlEncode(boxFirmware));
+            }
+            if (!string.IsNullOrEmpty(boxSerial))
+            {
+                if (s.Length > 0) s.Append(" · ");
+                s.Append(WebUtility.HtmlEncode(boxSerial));
+            }
+            if (!string.IsNullOrEmpty(boxIpText))
+            {
+                if (s.Length > 0) s.Append(" · ");
+                s.Append("IP ").Append(WebUtility.HtmlEncode(boxIpText));
+            }
+            return s.Length > 0 ? "<p style=\"color:#64748b;font-size:12px;margin:6px 0\">" + s + "</p>" : "";
+        }
+
         private void ExportHtml()
         {
             try
@@ -4174,6 +4198,7 @@ namespace FbMonitorNative
                              "th{background:" + thBg + "}tr:nth-child(even){background:" + even + "}</style></head><body>");
                 h.AppendLine("<h2>FBLM - " + Lang.T("Verbindungen", "Connections") + " - " +
                              DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss", De) + "</h2>");
+                h.AppendLine(BoxInfoHtml());
                 if (dnsLabel != null && !string.IsNullOrEmpty(dnsLabel.Text))
                     h.AppendLine("<p>" + WebUtility.HtmlEncode(dnsLabel.Text) + "</p>");
                 if (pctLabels != null)
@@ -4241,6 +4266,7 @@ namespace FbMonitorNative
                              "margin:0;padding:10px 16px 12px 16px;border-top:1px dashed " + border + "}" +
                              "</style></head><body>");
                 h.AppendLine("<h2>FBLM - " + Lang.T("Payload", "Payload") + "</h2>");
+                h.AppendLine(BoxInfoHtml());
                 h.AppendLine("<p class=\"sum\">" + WebUtility.HtmlEncode(
                     DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss", De) + " · " + Lang.T(
                     "Sensible Felder sind entfernt (Zähler bei Redakt.). Nichts wurde geloggt oder gespeichert.",
@@ -4306,6 +4332,7 @@ namespace FbMonitorNative
                              ".msg{padding:9px 16px 11px 16px;font-size:13.5px;white-space:pre-wrap;word-break:break-word}" +
                              "</style></head><body>");
                 h.AppendLine("<h2>FBLM - " + Lang.T("Probleme", "Issues") + "</h2>");
+                h.AppendLine(BoxInfoHtml());
                 h.AppendLine("<p class=\"sum\">" + WebUtility.HtmlEncode(
                     DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss", De) + " · " +
                     issues.Count + " " + Lang.T("Einträge", "entries")) + "</p>");
@@ -4355,6 +4382,7 @@ namespace FbMonitorNative
                     ".msg{font-size:13.5px;white-space:pre-wrap;word-break:break-word}" +
                     "</style></head><body>");
                 h.AppendLine("<h2>FBLM - " + Lang.T("FB-Ereignisse", "Box events") + "</h2>");
+                h.AppendLine(BoxInfoHtml());
                 h.AppendLine("<p class=\"sum\">" + WebUtility.HtmlEncode(DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss", De) +
                     " · " + boxEvents.Count + " " + Lang.T("Einträge", "entries")) + "</p>");
                 foreach (string[] ev in boxEvents)
@@ -4391,7 +4419,9 @@ namespace FbMonitorNative
                     ";padding:5px;text-align:left;vertical-align:top}th{background:" + thBg +
                     "}pre{white-space:pre-wrap;word-break:break-word;margin:0;font-family:Consolas,monospace;font-size:12px}" +
                     "</style></head><body>");
-                h.AppendLine("<h2>FBLM - TR-064</h2><p>" +
+                h.AppendLine("<h2>FBLM - TR-064</h2>");
+                h.AppendLine(BoxInfoHtml());
+                h.AppendLine("<p>" +
                     WebUtility.HtmlEncode(DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss", De) + " · " +
                     tr064Rows.Count + " " + Lang.T("Werte", "values")) + "</p>");
                 Dictionary<string, string> blocks = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -5028,6 +5058,9 @@ namespace FbMonitorNative
         // ---------------- Box-Info (jason_boxinfo.xml) ----------------
         private string boxInfoText = "FB ...\nFRITZOS ...";
         private string boxIpText = "";
+        private string boxModelName = "";
+        private string boxFirmware = "";
+        private string boxSerial = "";
         private DateTime boxOnlineSince = DateTime.MinValue;   // aus TR-064 NewUptime
         private int boxActiveCount;    // aktive Geraete laut Box (Hosts1)
         private string boxUptimeValue = "";
@@ -5065,6 +5098,9 @@ namespace FbMonitorNative
                     string serial = vals.ContainsKey("Serial") ? "S/N " + vals["Serial"] : "";
                     string hw = vals.ContainsKey("HW") ? "  ·  HW " + vals["HW"] : "";
                     boxModel = vals.ContainsKey("Name") ? vals["Name"] : "";
+                    boxModelName = name;
+                    boxFirmware = ver + rev;
+                    boxSerial = serial;
                     boxInfoText = name + "\n" + ver + rev + "\n" + serial + hw;
                     UpdateBoxCompact();
                     string[] saved = null;
@@ -5534,7 +5570,11 @@ namespace FbMonitorNative
                     SaveDevices();
                     if (added < 3 && !firstDeviceCheck)
                     {
-                        string msg = Lang.T("Neues Gerät im Netz: ", "New device on network: ") + LabelOf(ip);
+                        string n = state.NameOf(ip) ?? state.DnsNameOf(ip);
+                        string vend = vendorEnabled ? VendorOf(ip) : null;
+                        string shown = (n != null ? n + " (" + ip + ")" : ip) +
+                                       (string.IsNullOrEmpty(vend) ? "" : " · " + vend);
+                        string msg = Lang.T("Neues Gerät im Netz: ", "New device on network: ") + shown;
                         Log(msg);
                         if (notifyEnabled) ShowIssueBalloon("Hinweis", msg);
                     }
@@ -7049,6 +7089,17 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             f.WindowState = FormWindowState.Maximized;
             f.MinimumSize = new Size(700, 500);
 
+            // WebBrowser verwendet IE: fuer diese EXE den IE11-Modus aktivieren
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(
+                    @"Software\Microsoft\Internet Explorer\MAIN\FeatureControl\FEATURE_BROWSER_EMULATION"))
+                {
+                    if (key != null) key.SetValue(Path.GetFileName(Application.ExecutablePath), 11001, RegistryValueKind.DWord);
+                }
+            }
+            catch { }
+
             Panel pages = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg };
             fbPages = pages;
             if (boxEventsTab != null) { boxEventsTab.Dock = DockStyle.Fill; pages.Controls.Add(boxEventsTab); }
@@ -7056,7 +7107,27 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
 
             captureTab = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Card };
             fbBrowser = new WebBrowser { Dock = DockStyle.Fill, ScriptErrorsSuppressed = true };
+            Label capStatus = new Label { Text = Lang.T("Lädt ... · falls die Seite leer bleibt: Extern öffnen", "Loading ... · if the page stays blank: open externally"),
+                Dock = DockStyle.Top, Height = 20, BackColor = Theme.Card, ForeColor = Theme.Muted,
+                Font = new Font("Segoe UI", 8), TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(8, 0, 0, 0) };
             captureTab.Controls.Add(fbBrowser);
+            captureTab.Controls.Add(capStatus);
+            System.Windows.Forms.Timer capFallback = new System.Windows.Forms.Timer { Interval = 9000 };
+            capFallback.Tick += delegate
+            {
+                capFallback.Stop();
+                try
+                {
+                    if (fbBrowser.Document == null || fbBrowser.DocumentText.Length < 120)
+                        fbBrowser.Navigate(BoxCaptureUrl(1));
+                }
+                catch { }
+            };
+            fbBrowser.DocumentCompleted += delegate
+            {
+                try { capStatus.Text = "URL: " + fbBrowser.Url + " · " + Lang.T("falls leer: Extern öffnen", "if blank: open externally"); }
+                catch { }
+            };
             Panel top = new Panel { Dock = DockStyle.Top, Height = 36, BackColor = Theme.Card };
             Button bExt = new Button { Text = Lang.T("Extern öffnen (Backup)", "Open externally (backup)"),
                 Width = 190, Height = 26, Location = new Point(6, 5), FlatStyle = FlatStyle.Flat,
@@ -7090,12 +7161,13 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             f.Load += delegate { Theme.ApplyWindow(f); };
             f.FormClosing += delegate(object s, FormClosingEventArgs ev)
             {
+                capFallback.Stop();
                 if (ev.CloseReason == CloseReason.UserClosing) { ev.Cancel = true; f.Hide(); }
             };
             ShowFbPage(page >= 0 ? page : fbPage);
             f.Shown += delegate
             {
-                try { fbBrowser.Navigate(BoxCaptureUrl(0)); }
+                try { fbBrowser.Navigate(BoxCaptureUrl(0)); capFallback.Start(); }
                 catch (Exception ex) { Status(Lang.T("Mitschnitt konnte nicht geladen werden: ", "Capture could not be loaded: ") + ex.Message); }
             };
             f.Show();
@@ -7287,6 +7359,12 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
         }
 
         // Gerätedaten aus GERAETELISTE + SPERREN: Name, IP, MAC, Profil, WAN
+        private static string CutText(string s, int max)
+        {
+            s = s ?? "";
+            return s.Length > max ? s.Substring(0, max) : s;
+        }
+
         private static string[] DeviceFields(string[] r, Dictionary<string, string> blocks)
         {
             string[] parts = (r[2] ?? "").Split(new string[] { " · " }, StringSplitOptions.None);
@@ -7327,14 +7405,19 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                 if (!top)
                 {
                     outText.AppendLine(Lang.T("GERÄTE", "DEVICES"));
-                    outText.AppendLine(new string('─', 46));
+                    outText.AppendLine(new string('─', 100));
+                    outText.Append("  ").Append(CutText(Lang.T("Name", "Name"), 20).PadRight(22))
+                         .Append(CutText("IP", 16).PadRight(18))
+                         .Append(CutText("MAC", 18).PadRight(20))
+                         .Append(CutText(Lang.T("Profil", "Profile"), 14).PadRight(16))
+                         .Append(Lang.T("WAN", "WAN")).AppendLine();
                     top = true;
                 }
-                outText.Append("  ").AppendLine(v[0]);
-                outText.Append("    ").Append(Lang.T("IP:", "IP:")).Append(" ").AppendLine(v[1]);
-                outText.Append("    ").Append("MAC:").Append(" ").AppendLine(v[2]);
-                outText.Append("    ").Append(Lang.T("Profil:", "Profile:")).Append(" ").AppendLine(v[3]);
-                outText.Append("    ").Append("WAN:").Append(" ").AppendLine(v[4]);
+                outText.Append("  ").Append(CutText(v[0], 20).PadRight(22))
+                     .Append(CutText(v[1], 16).PadRight(18))
+                     .Append(CutText(v[2], 18).PadRight(20))
+                     .Append(CutText(v[3], 14).PadRight(16))
+                     .AppendLine(v[4]);
             }
 
             // übrige Abschnitte
