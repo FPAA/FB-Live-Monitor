@@ -2822,7 +2822,12 @@ namespace FbMonitorNative
         private int heldIssues;
         private Panel issuesTab;               // Probleme-Seite im Analysen-Fenster
         private Form analyseForm;              // Extrafenster: Probleme + Payload
-        private Form captureForm;              // eingebettete Mitschnittseite der Box
+        private Form fbForm;                   // Extrafenster: Ereignisse, TR-064, Mitschnitt
+        private Panel fbPages;
+        private Button[] fbNav;
+        private int fbPage;
+        private Panel captureTab;
+        private WebBrowser fbBrowser;
         private Panel analysePages;            // Container fuer Probleme + Payload
         private Button[] analyseNav;
         private int analysePage;
@@ -3305,30 +3310,9 @@ namespace FbMonitorNative
                 Margin = new Padding(6, 13, 0, 0), BackColor = Theme.Btn, ForeColor = Theme.TextColor
             };
             ToolTip fbTip = new ToolTip();
-            SetTip(fbTip, btnFbWeb, "FB-Ereignisse, TR-064 und eingebettete Mitschnittseite der Box - extern öffnen als Backup.",
-                                    "Box events, TR-064 and embedded capture page - open externally as a backup.");
-            ContextMenuStrip fbMenu = new ContextMenuStrip();
-            ToolStripMenuItem miFbEvents = new ToolStripMenuItem(Lang.T("FB-Ereignisse", "Box events"));
-            ToolStripMenuItem miFbTr = new ToolStripMenuItem("TR-064");
-            ToolStripMenuItem miFbEmbed = new ToolStripMenuItem(Lang.T("Mitschnitt eingebettet", "Embedded capture"));
-            ToolStripMenuItem miFbExternal = new ToolStripMenuItem(Lang.T("Extern öffnen (Backup)", "Open externally (backup)"));
-            miFbEvents.Click += delegate { OpenAnalyse(2); };
-            miFbTr.Click += delegate { OpenAnalyse(3); };
-            miFbEmbed.Click += delegate { ShowEmbeddedCapture(); };
-            miFbExternal.Click += delegate { OpenBoxCapture(0); };
-            fbMenu.Items.Add(miFbEvents);
-            fbMenu.Items.Add(miFbTr);
-            fbMenu.Items.Add(miFbEmbed);
-            fbMenu.Items.Add(new ToolStripSeparator());
-            fbMenu.Items.Add(miFbExternal);
-            btnFbWeb.ContextMenuStrip = fbMenu;
-            btnFbWeb.Click += delegate { fbMenu.Show(btnFbWeb, new Point(0, btnFbWeb.Height)); };
-            langActions.Add(delegate
-            {
-                miFbEvents.Text = Lang.T("FB-Ereignisse", "Box events");
-                miFbEmbed.Text = Lang.T("Mitschnitt eingebettet", "Embedded capture");
-                miFbExternal.Text = Lang.T("Extern öffnen (Backup)", "Open externally (backup)");
-            });
+            SetTip(fbTip, btnFbWeb, "Öffnet ein maximiertes Fenster mit FB-Ereignissen, TR-064 und eingebetteter Mitschnittseite (extern als Backup).",
+                                    "Opens a maximized window with box events, TR-064 and the embedded capture page (external as backup).");
+            btnFbWeb.Click += delegate { ShowFbWindow(-1); };
             bar.Controls.Add(btnFbWeb);
             Button btnInfo = new Button
             {
@@ -4011,18 +3995,15 @@ namespace FbMonitorNative
             analysePages = pages;
             if (issuesTab != null) { issuesTab.Dock = DockStyle.Fill; pages.Controls.Add(issuesTab); }
             if (analysePayloadTab != null) { analysePayloadTab.Dock = DockStyle.Fill; pages.Controls.Add(analysePayloadTab); }
-            if (boxEventsTab != null) { boxEventsTab.Dock = DockStyle.Fill; pages.Controls.Add(boxEventsTab); }
-            if (tr064Tab != null) { tr064Tab.Dock = DockStyle.Fill; pages.Controls.Add(tr064Tab); }
             Panel nav = new Panel { Dock = DockStyle.Top, Height = 36, BackColor = Theme.Bg };
-            analyseNav = new Button[4];
-            string[] navDe = { "Probleme", "Payload", "FB-Ereignisse", "TR-064" },
-                     navEn = { "Issues", "Payload", "Box events", "TR-064" };
+            analyseNav = new Button[2];
+            string[] navDe = { "Probleme", "Payload" }, navEn = { "Issues", "Payload" };
             for (int i = 0; i < analyseNav.Length; i++)
             {
                 Button nb = new Button
                 {
                     Text = Lang.T(navDe[i], navEn[i]), FlatStyle = FlatStyle.Flat,
-                    Width = 130, Height = 30, Location = new Point(6 + i * 136, 2),
+                    Width = 150, Height = 30, Location = new Point(6 + i * 156, 2),
                     BackColor = Theme.Btn, ForeColor = Theme.TextColor,
                     Font = new Font("Segoe UI", 9, FontStyle.Bold)
                 };
@@ -4059,8 +4040,6 @@ namespace FbMonitorNative
             analysePage = idx;
             if (issuesTab != null) issuesTab.Visible = idx == 0;
             if (analysePayloadTab != null) analysePayloadTab.Visible = idx == 1;
-            if (boxEventsTab != null) boxEventsTab.Visible = idx == 2;
-            if (tr064Tab != null) tr064Tab.Visible = idx == 3;
             if (analyseNav != null)
                 for (int i = 0; i < analyseNav.Length; i++)
                 {
@@ -4071,6 +4050,7 @@ namespace FbMonitorNative
 
         private void OpenAnalyse(int page)
         {
+            if (page >= 2) { ShowFbWindow(page - 2); return; }
             EnsureAnalyseForm();
             if (page >= 0) ShowAnalysePage(page);
             analyseForm.Text = Lang.T("Analysen – Probleme, Payload, FB-Ereignisse und mehr", "Analysis – issues, payload, box events and more");
@@ -4130,6 +4110,16 @@ namespace FbMonitorNative
                 if (analysePages != null) analysePages.BackColor = Theme.Bg;
                 Theme.ApplyScroll(dgIssues, issueDetail, dgPayload, payloadDetail, dgBoxEvents, boxEventDetail, tr064View);
                 analyseForm.Invalidate(true);
+            }
+            if (fbForm != null && !fbForm.IsDisposed)
+            {
+                fbForm.BackColor = Theme.Bg;
+                fbForm.ForeColor = Theme.TextColor;
+                Theme.Apply(fbForm);
+                Theme.ApplyWindow(fbForm);
+                ShowFbPage(fbPage);
+                Theme.ApplyScroll(dgBoxEvents, boxEventDetail, tr064View);
+                fbForm.Invalidate(true);
             }
         }
 
@@ -5969,7 +5959,7 @@ Protokoll / Pakete / Volumen / Zuletzt / Land (Flagge) = Details.
 Erkennbare Dienste: DNS (mit DNS-Server), DoT (DNS over TLS, Port 853), DoH (DNS over HTTPS an dns.google/cloudflare-dns.com), mDNS (Dienste wie _airplay._tcp.local) und SSDP (UPnP-Geraetebeschreibungen).
 Unter dem Verbindungs-Fenster stehen der Protokoll-Balken, die Prozent-Verteilung und die Zeile DNS-Server im Einsatz (alle aktuell genutzten DNS-Server, bis zu vier angezeigt).
 
-• Klick auf ein Gerät filtert die Tabelle auf diesen Client. Klick auf dasselbe Gerät oder auf den Button Filter: alle hebt den Filter auf. Doppelklick öffnet das Geräteprofil. Oben stehen Start und Info, darunter Analysen und FB. Der FB-Button öffnet ein Menü: FB-Ereignisse, TR-064, eingebettete Mitschnittseite der Box — der Browser-Button Extern öffnen startet als Backup.
+• Klick auf ein Gerät filtert die Tabelle auf diesen Client. Klick auf dasselbe Gerät oder auf den Button Filter: alle hebt den Filter auf. Doppelklick öffnet das Geräteprofil. Oben stehen Start und Info, darunter Analysen und FB. Der FB-Button öffnet ein maximiertes Fenster mit FB-Ereignissen, TR-064 und eingebetteter Mitschnittseite; Extern öffnen startet den Browser als Backup.
 • Das Suchfeld über der Tabelle durchsucht alle Verbindungen nach Name, Domain, IP oder Protokoll.
 • Klick auf einen Spaltenkopf sortiert; ein Pfeil zeigt die Richtung, nochmal klicken kehrt sie um. Sortierung und Scrollposition bleiben beim Aktualisieren erhalten.
 • HTML-Export speichert die Verbindungen und die Prozent-Verteilung als HTML-Datei im Rechner-Unterordner (nur lokal).
@@ -6087,7 +6077,7 @@ Protocol / Packets / Volume / Last / Country (flag) = details.
 Recognised services: DNS (with DNS server), DoT (port 853), DoH (dns.google/cloudflare-dns.com), mDNS (e.g. _airplay._tcp.local) and SSDP (UPnP device descriptions).
 Below the connections are the protocol bar, the percentage distribution and the line DNS servers in use (up to four servers).
 
-• Click a device to filter; click it again or use Filter: all to clear. Double-click opens the device profile. Start and Info are on top, Analysis and FB below. The FB button opens a menu: box events, TR-064, embedded capture page - Open externally starts the browser as a backup.
+• Click a device to filter; click it again or use Filter: all to clear. Double-click opens the device profile. Start and Info are on top, Analysis and FB below. The FB button opens a maximized window with box events, TR-064 and the embedded capture page; Open externally starts the browser as a backup.
 • The search field above the table searches all connections by name, domain, IP or protocol.
 • Click a column header to sort; click again to reverse. Sorting and scroll position survive updates.
 • HTML export saves the connections and the percentage distribution as an HTML file in the computer subfolder (local only).
@@ -6997,22 +6987,34 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
         }
 
         // Mitschnittseite der Box eingebettet - mit externem Browser als Backup
-        private void ShowEmbeddedCapture()
+        // Eigenes maximiertes FB-Fenster: Ereignisse, TR-064, eingebetteter Mitschnitt
+        private void ShowFbWindow(int page)
         {
-            if (captureForm != null && !captureForm.IsDisposed)
+            if (fbForm != null && !fbForm.IsDisposed)
             {
-                captureForm.BringToFront();
+                if (page >= 0) ShowFbPage(page);
+                fbForm.Show();
+                fbForm.Activate();
                 return;
             }
             Form f = new Form();
-            captureForm = f;
-            f.Text = Lang.T("FRITZBox Mitschnitt", "Box capture");
+            fbForm = f;
+            f.Text = Lang.T("FRITZBox – Ereignisse, TR-064 & Mitschnitt", "FRITZBox - events, TR-064 & capture");
             f.Icon = Icon;
             f.BackColor = Theme.Bg;
             f.ForeColor = Theme.TextColor;
             f.StartPosition = FormStartPosition.CenterParent;
-            f.Size = new Size(1100, 720);
+            f.WindowState = FormWindowState.Maximized;
             f.MinimumSize = new Size(700, 500);
+
+            Panel pages = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg };
+            fbPages = pages;
+            if (boxEventsTab != null) { boxEventsTab.Dock = DockStyle.Fill; pages.Controls.Add(boxEventsTab); }
+            if (tr064Tab != null) { tr064Tab.Dock = DockStyle.Fill; pages.Controls.Add(tr064Tab); }
+
+            captureTab = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Card };
+            fbBrowser = new WebBrowser { Dock = DockStyle.Fill, ScriptErrorsSuppressed = true };
+            captureTab.Controls.Add(fbBrowser);
             Panel top = new Panel { Dock = DockStyle.Top, Height = 36, BackColor = Theme.Card };
             Button bExt = new Button { Text = Lang.T("Extern öffnen (Backup)", "Open externally (backup)"),
                 Width = 190, Height = 26, Location = new Point(6, 5), FlatStyle = FlatStyle.Flat,
@@ -7021,17 +7023,58 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             Button bReload = new Button { Text = Lang.T("Aktualisieren", "Refresh"),
                 Width = 100, Height = 26, Location = new Point(204, 5), FlatStyle = FlatStyle.Flat,
                 BackColor = Theme.Btn, ForeColor = Theme.TextColor };
-            WebBrowser wb = new WebBrowser { Dock = DockStyle.Fill, ScriptErrorsSuppressed = true };
-            bReload.Click += delegate { wb.Refresh(); };
+            bReload.Click += delegate { fbBrowser.Refresh(); };
             top.Controls.Add(bExt);
             top.Controls.Add(bReload);
-            f.Controls.Add(wb);
-            f.Controls.Add(top);
+            captureTab.Controls.Add(top);
+            pages.Controls.Add(captureTab);
+
+            Panel nav = new Panel { Dock = DockStyle.Top, Height = 36, BackColor = Theme.Bg };
+            fbNav = new Button[3];
+            string[] navDe = { "FB-Ereignisse", "TR-064", "Mitschnitt" },
+                     navEn = { "Box events", "TR-064", "Capture" };
+            for (int i = 0; i < fbNav.Length; i++)
+            {
+                Button nb = new Button { Text = Lang.T(navDe[i], navEn[i]), FlatStyle = FlatStyle.Flat,
+                    Width = 160, Height = 30, Location = new Point(6 + i * 166, 2),
+                    BackColor = Theme.Bg, ForeColor = Theme.TextColor, Font = new Font("Segoe UI", 9, FontStyle.Bold) };
+                int idx = i;
+                nb.Click += delegate { ShowFbPage(idx); };
+                fbNav[i] = nb;
+                nav.Controls.Add(nb);
+            }
+            f.Controls.Add(pages);
+            f.Controls.Add(nav);
             f.Load += delegate { Theme.ApplyWindow(f); };
-            f.FormClosing += delegate { captureForm = null; };
-            try { wb.Navigate(BoxCaptureUrl(0)); }
+            f.FormClosing += delegate(object s, FormClosingEventArgs ev)
+            {
+                if (ev.CloseReason == CloseReason.UserClosing) { ev.Cancel = true; f.Hide(); }
+            };
+            ShowFbPage(page >= 0 ? page : fbPage);
+            try { fbBrowser.Navigate(BoxCaptureUrl(0)); }
             catch (Exception ex) { Status(Lang.T("Mitschnitt konnte nicht geladen werden: ", "Capture could not be loaded: ") + ex.Message); }
             f.Show();
+        }
+
+        private void ShowFbPage(int idx)
+        {
+            fbPage = idx;
+            if (boxEventsTab != null) boxEventsTab.Visible = idx == 0;
+            if (tr064Tab != null) tr064Tab.Visible = idx == 1;
+            if (captureTab != null) captureTab.Visible = idx == 2;
+            if (fbNav != null)
+                for (int i = 0; i < fbNav.Length; i++)
+                {
+                    fbNav[i].BackColor = i == idx ? Theme.SelBg : Theme.Bg;
+                    fbNav[i].ForeColor = i == idx ? Theme.SelFg : Theme.TextColor;
+                }
+            if (idx == 0) FillBoxEventsGrid();
+            if (idx == 1) FillTr064View();
+        }
+
+        private void ShowEmbeddedCapture()
+        {
+            ShowFbWindow(2);
         }
 
         private string[] CurrentIssue()
