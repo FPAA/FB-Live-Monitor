@@ -4448,7 +4448,8 @@ namespace FbMonitorNative
                 {
                     h.Append("<h3>").Append(Lang.T("Geräte", "Devices")).Append("</h3><table><tr>");
                     foreach (string col in new string[] { Lang.T("Name", "Name"), "IP", "MAC",
-                              Lang.T("Profil", "Profile"), "WAN" })
+                              Lang.T("Profil", "Profile"), "WAN",
+                              Lang.T("Anbindung", "Connection"), Lang.T("Tempo", "Speed") })
                         h.Append("<th>").Append(WebUtility.HtmlEncode(col)).Append("</th>");
                     h.AppendLine("</tr>");
                     foreach (string[] v in deviceRows)
@@ -6069,7 +6070,7 @@ Zeigt live: Name, IP, MAC, Hersteller, vermutetes System, Status (aktiv/Leerlauf
 ANALYSEN-FENSTER (schmaler Button „Analysen“ unter den Buttons Start/FB/Info; auch per Klick auf eine Windows-Benachrichtigung): eigene große Ansicht mit den Bereichen Probleme, Payload, FB-Ereignisse und TR-064 (umschaltbar per Button) — alles ausführlich auf einem Blick. Position und Größe werden gespeichert; beide Zusatzfenster öffnen standardmäßig maximiert und folgen dem hellen/dunklen Design.
 Probleme = gesammelte Fehler und Warnungen (neueste zuerst), farblich nach Schwere. Rechtsklick auf eine Meldung zeigt Details (Gerät, Fakten, passende Verbindungen, Log-Auszug), filtert das Gerät, öffnet sein Profil, springt ins Log oder kopiert die Meldung. Der Probleme-Export speichert alle Meldungen als HTML-Datei im Rechner-Unterordner; Einträge werden nicht automatisch gelöscht, das Suchfeld filtert nach Text, Art oder Uhrzeit. Auch auffällige Pakete werden gemeldet: ICMP nicht erreichbar/Redirect/Zeitüberschreitung sowie DNS-Fehler (z. B. NXDOMAIN). DoH-/DoT-Hinweise zeigen, wenn ein Gerät verschlüsseltes DNS an einen externen Anbieter richtet — je Gerät und Ziel nur einmal. Ein MAC-Wechsel bei derselben IP (etwa durch Zufalls-MAC) wird ebenfalls als Hinweis gemeldet. Weitere Hinweise: Portscan (viele Ports in 10 Sekunden), SYN ohne SYN-ACK, RST ohne Verbindung, HTTP-5xx-Fehler und ein zweiter DHCP-Server im Netz. Ist oben 'Melden' aktiviert, erscheint jedes neue Problem und jedes neue Gerät zusätzlich als Windows-Benachrichtigung neben der Uhr — auch bei minimiertem Fenster; ein Klick auf die Meldung öffnet das Analysen-Fenster mit der Register Probleme.
 FB-Ereignisse = Meldungen aus dem Box-Log (Oberfläche #/log), gelesen über data.lua?page=log mit der bestehenden Sitzung, etwa einmal pro Minute aktualisiert — mit Suche und HTML-Export.
-TR-064 zeigt außerdem die Geräteliste der Box und Kindersicherungs-Sperren; im Geräteprofil stehen WLAN-Tempo, Signalstärke und Kanalbreite.
+TR-064 zeigt außerdem die Geräteliste der Box (Name, IP, MAC, Profil, WAN, Anbindung WLAN/LAN und Tempo, sofern die Box es meldet) und Kindersicherungs-Sperren; im Geräteprofil stehen WLAN-Tempo, Signalstärke und Kanalbreite.
 
 TRAFFIC ÜBER ZEIT
 Der Chart links oben zeigt den Datenverkehr der letzten zwei Minuten (2-Sekunden-Intervalle) als Fläche; unten stehen Start- und Endzeit, oben rechts die Spitze im Zeitfenster.",
@@ -6187,7 +6188,7 @@ Shows live: name, IP, MAC, vendor, suspected system, status, first and last cont
 ANALYSIS WINDOW (narrow 'Analysis' button below the Start/FB/Info buttons; also via clicking a Windows notification): a large separate view with the Issues, Payload, Box events and TR-064 sections (switch with buttons) - everything in detail at a glance. Position and size are saved, the window follows the light/dark theme.
 Issues = collected errors and warnings (newest first), coloured by severity. Right-click an issue shows details (device, facts, related connections, log excerpt), filters the device, opens its profile, jumps to the log or copies the message. The issues export saves all messages as an HTML file in the computer subfolder; entries are never deleted automatically, the search box filters by text, type or time. Unusual packets are reported too: ICMP unreachable/redirect/time exceeded and DNS errors (e.g. NXDOMAIN). DoH/DoT hints show encrypted DNS at an external provider - once per device and target. MAC changes on the same IP, port scans (many ports in 10 seconds), SYN without SYN-ACK, RST without connection, HTTP 5xx errors and a second DHCP server are reported as well. With 'Notify' enabled in the header, every new issue and every new device also appears as a Windows notification near the clock - even when minimized; clicking the message opens the analysis window on the Issues tab.
 Box events = messages from the box log (UI #/log), read via data.lua?page=log with the existing session and refreshed about once a minute - with search and HTML export.
-TR-064 also shows the box device list and parental-control blocks; the device profile includes Wi-Fi speed, signal strength and channel width.
+TR-064 also shows the box device list (name, IP, MAC, profile, WAN, Wi-Fi/LAN connection and speed if the box reports it) and parental-control blocks; the device profile includes Wi-Fi speed, signal strength and channel width.
 
 TRAFFIC OVER TIME
 The chart at the top left shows traffic of the last two minutes (2-second intervals) as an area; start and end times are at the bottom, the peak at the top right.",
@@ -6554,9 +6555,20 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                 dev.TryGetValue("NewInterfaceType", out iftype);
                 string name = !string.IsNullOrEmpty(host) ? host : (!string.IsNullOrEmpty(mac) ? mac : ip ?? i.ToString());
                 if (!string.IsNullOrEmpty(ip)) deviceIps.Add(ip);
-                devices.Add(new string[] { "GERAETELISTE", name,
-                    (active == "1" ? Lang.T("aktiv", "active") : Lang.T("inaktiv", "inactive")) +
-                    " · " + (ip ?? "-") + " · " + (mac ?? "-") + " · " + (iftype ?? "") });
+                string line = (active == "1" ? Lang.T("aktiv", "active") : Lang.T("inaktiv", "inactive")) +
+                    " · " + (ip ?? "-") + " · " + (mac ?? "-") + " · " + (iftype ?? "");
+                // WLAN-Tempo nur ergaenzen, wenn die Box es hergibt
+                if (!string.IsNullOrEmpty(ip) && (iftype ?? "").IndexOf("WLAN", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    Dictionary<string, string> w = SoapAll(box, sidAuth, basic,
+                        "X_AVM-DE_GetSpecificAssociatedDeviceInfoByIp",
+                        "<NewAssociatedDeviceIPAddress>" + ip + "</NewAssociatedDeviceIPAddress>",
+                        "urn:dslforum-org:service:WLANConfiguration:1", "wlanconfig1", false);
+                    string speed;
+                    w.TryGetValue("NewX_AVM-DE_Speed", out speed);
+                    if (!string.IsNullOrEmpty(speed)) line += " · " + speed;
+                }
+                devices.Add(new string[] { "GERAETELISTE", name, line });
             }
             devices.Sort(delegate(string[] a, string[] b) { return string.Compare(a[2], b[2], StringComparison.OrdinalIgnoreCase); });
             // Kindersicherung / Sperren (X_AVM-DE_HostFilter:1)
@@ -7337,7 +7349,7 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             dgBoxEvents.ResumeLayout();
         }
 
-        // Gerätedaten aus GERAETELISTE + SPERREN: Name, IP, MAC, Profil, WAN
+        // Gerätedaten aus GERAETELISTE + SPERREN: Name, IP, MAC, Profil, WAN, Anbindung, Tempo
         private static string[] DeviceFields(string[] r, Dictionary<string, string> blocks)
         {
             string[] parts = (r[2] ?? "").Split(new string[] { " · " }, StringSplitOptions.None);
@@ -7351,12 +7363,19 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             if (block != null)
                 foreach (string p in block.Split(new string[] { " · " }, StringSplitOptions.None))
                 {
-                    if (p.StartsWith("WAN ")) wan = p;
-                    else if (p.StartsWith("Profil ") || p.StartsWith("Profile ")) profil = p;
+                    if (p.StartsWith("WAN ")) wan = p.Substring(4);
+                    else if (p.StartsWith("Profil ")) profil = p.Substring(7);
+                    else if (p.StartsWith("Profile ")) profil = p.Substring(8);
                 }
             string active = parts.Length > 0 ? parts[0] : "";
+            string link = parts.Length > 3 ? parts[3] ?? "" : "";
+            if (link.IndexOf("WLAN", StringComparison.OrdinalIgnoreCase) >= 0) link = "WLAN";
+            else if (link.IndexOf("LAN", StringComparison.OrdinalIgnoreCase) >= 0) link = "LAN";
+            else if (link.Length == 0) link = "-";
+            string speed = parts.Length > 4 ? parts[4] ?? "" : "";
+            speed = speed.Length > 0 ? speed + " Mbit/s" : "-";
             return new string[] { r[1] + (active.Length > 0 ? " (" + active + ")" : ""),
-                ip ?? "-", mac, profil, wan };
+                ip ?? "-", mac, profil, wan, link, speed };
         }
 
         private void FillTr064View()
@@ -7365,7 +7384,7 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             string term = tr064Search != null ? tr064Search.Text.Trim() : "";
             StringBuilder outText = new StringBuilder();
 
-            // Geräteliste: Name / IP / MAC / Profil / WAN nebeneinander, ungekürzt - ganz oben
+            // Geräteliste: jede Zeile untereinander, mit Anbindung und Tempo - ganz oben
             Dictionary<string, string> blocks = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (string[] r in tr064Rows)
                 if (r[0] == "SPERREN") blocks[r[1]] = r[2];
@@ -7378,19 +7397,19 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                 if (!top)
                 {
                     outText.AppendLine(Lang.T("GERÄTE", "DEVICES"));
-                    outText.AppendLine(new string('─', 100));
-                    outText.Append("  ").Append(Lang.T("Name", "Name").PadRight(22))
-                         .Append("IP".PadRight(18))
-                         .Append("MAC".PadRight(20))
-                         .Append(Lang.T("Profil", "Profile").PadRight(16))
-                         .Append(Lang.T("WAN", "WAN")).AppendLine();
+                    outText.AppendLine(new string('─', 46));
                     top = true;
                 }
-                outText.Append("  ").Append(v[0].PadRight(22))
-                     .Append(v[1].PadRight(18))
-                     .Append(v[2].PadRight(20))
-                     .Append(v[3].PadRight(16))
-                     .AppendLine(v[4]);
+                outText.Append("  ").AppendLine(v[0]);
+                outText.Append("    ").Append(Lang.T("IP:", "IP:")).Append(" ").AppendLine(v[1]);
+                outText.Append("    ").Append("MAC:").Append(" ").AppendLine(v[2]);
+                outText.Append("    ").Append(Lang.T("Profil:", "Profile:")).Append(" ").AppendLine(v[3]);
+                outText.Append("    ").Append("WAN:").Append(" ").AppendLine(v[4]);
+                if (v[5] != "-")
+                    outText.Append("    ").Append(Lang.T("Anbindung:", "Connection:")).Append(" ").AppendLine(v[5]);
+                if (v[6] != "-")
+                    outText.Append("    ").Append(Lang.T("Tempo:", "Speed:")).Append(" ").AppendLine(v[6]);
+                outText.AppendLine();
             }
 
             // übrige Abschnitte
