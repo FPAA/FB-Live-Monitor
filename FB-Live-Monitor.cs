@@ -2828,8 +2828,6 @@ namespace FbMonitorNative
         private Panel fbPages;
         private Button[] fbNav;
         private int fbPage;
-        private Panel captureTab;
-        private WebBrowser fbBrowser;
         private Panel analysePages;            // Container fuer Probleme + Payload
         private Button[] analyseNav;
         private int analysePage;
@@ -3314,7 +3312,13 @@ namespace FbMonitorNative
             ToolTip fbTip = new ToolTip();
             SetTip(fbTip, btnFbWeb, "Öffnet ein maximiertes Fenster mit FB-Ereignissen, TR-064 und eingebetteter Mitschnittseite (extern als Backup).",
                                     "Opens a maximized window with box events, TR-064 and the embedded capture page (external as backup).");
-            btnFbWeb.Click += delegate { ShowFbWindow(-1); };
+            btnFbWeb.Click += delegate { OpenBoxCapture(0); };
+            ContextMenuStrip fbMenu = new ContextMenuStrip();
+            ToolStripMenuItem miFbOpen = new ToolStripMenuItem(Lang.T("FB-Ereignisse & TR-064 öffnen", "Open box events & TR-064"));
+            miFbOpen.Click += delegate { ShowFbWindow(-1); };
+            fbMenu.Items.Add(miFbOpen);
+            btnFbWeb.ContextMenuStrip = fbMenu;
+            langActions.Add(delegate { miFbOpen.Text = Lang.T("FB-Ereignisse & TR-064 öffnen", "Open box events & TR-064"); });
             bar.Controls.Add(btnFbWeb);
             Button btnInfo = new Button
             {
@@ -3363,17 +3367,28 @@ namespace FbMonitorNative
                 ApplyLanguage();
                 SaveSettings();
             };
-            // Vier Optionen als kompakte Gruppe
-            FlowLayoutPanel opts = new FlowLayoutPanel
+            // Fünf Optionen in zwei Zeilen direkt neben den Buttons
+            Panel opts = new Panel
             {
-                Width = 344, Height = 28, WrapContents = false, BackColor = Theme.Card,
-                Padding = new Padding(4, 2, 2, 2), Margin = new Padding(6, 13, 0, 0)
+                Width = 240, Height = 50, BackColor = Theme.Card, Margin = new Padding(6, 4, 0, 0)
             };
-            opts.Controls.Add(chkLight);
-            opts.Controls.Add(chkLang);
-            opts.Controls.Add(chkGeo);
-            opts.Controls.Add(chkPayload);
-            opts.Controls.Add(chkNotify);
+            FlowLayoutPanel optRow2 = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Top, Height = 24, WrapContents = false, BackColor = Theme.Card,
+                Padding = new Padding(2, 0, 0, 0), Margin = Padding.Empty
+            };
+            optRow2.Controls.Add(chkGeo);
+            optRow2.Controls.Add(chkPayload);
+            optRow2.Controls.Add(chkNotify);
+            FlowLayoutPanel optRow1 = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Top, Height = 24, WrapContents = false, BackColor = Theme.Card,
+                Padding = new Padding(2, 0, 0, 0), Margin = Padding.Empty
+            };
+            optRow1.Controls.Add(chkLight);
+            optRow1.Controls.Add(chkLang);
+            opts.Controls.Add(optRow2);
+            opts.Controls.Add(optRow1);
             bar.Controls.Add(opts);
             chkLight.TabStop = false;
             chkLight.TabStop = false;
@@ -5570,7 +5585,8 @@ namespace FbMonitorNative
                     SaveDevices();
                     if (added < 3 && !firstDeviceCheck)
                     {
-                        string n = state.NameOf(ip) ?? state.DnsNameOf(ip);
+                        string n = ownIps.Contains(ip) ? Environment.MachineName :
+                                   (state.NameOf(ip) ?? state.DnsNameOf(ip));
                         string vend = vendorEnabled ? VendorOf(ip) : null;
                         string shown = (n != null ? n + " (" + ip + ")" : ip) +
                                        (string.IsNullOrEmpty(vend) ? "" : " · " + vend);
@@ -6028,7 +6044,7 @@ Protokoll / Pakete / Volumen / Zuletzt / Land (Flagge) = Details.
 Erkennbare Dienste: DNS (mit DNS-Server), DoT (DNS over TLS, Port 853), DoH (DNS over HTTPS an dns.google/cloudflare-dns.com), mDNS (Dienste wie _airplay._tcp.local) und SSDP (UPnP-Geraetebeschreibungen).
 Unter dem Verbindungs-Fenster stehen der Protokoll-Balken, die Prozent-Verteilung und die Zeile DNS-Server im Einsatz (alle aktuell genutzten DNS-Server, bis zu vier angezeigt).
 
-• Klick auf ein Gerät filtert die Tabelle auf diesen Client. Klick auf dasselbe Gerät oder auf den Button Filter: alle hebt den Filter auf. Doppelklick öffnet das Geräteprofil. Oben stehen Start und Info, darunter Analysen und FB. Der FB-Button öffnet ein maximiertes Fenster mit FB-Ereignissen, TR-064 und eingebetteter Mitschnittseite; Extern öffnen startet den Browser als Backup.
+• Klick auf ein Gerät filtert die Tabelle auf diesen Client. Klick auf dasselbe Gerät oder auf den Button Filter: alle hebt den Filter auf. Doppelklick öffnet das Geräteprofil. Oben stehen Start und Info, darunter Analysen und FB; die fünf Optionen liegen in zwei Zeilen daneben. Ein Klick auf FB öffnet die Mitschnittseite der Box im Browser; Rechtsklick öffnet das maximierte Fenster mit FB-Ereignissen und TR-064.
 • Das Suchfeld über der Tabelle durchsucht alle Verbindungen nach Name, Domain, IP oder Protokoll.
 • Klick auf einen Spaltenkopf sortiert; ein Pfeil zeigt die Richtung, nochmal klicken kehrt sie um. Sortierung und Scrollposition bleiben beim Aktualisieren erhalten.
 • HTML-Export speichert die Verbindungen und die Prozent-Verteilung als HTML-Datei im Rechner-Unterordner (nur lokal).
@@ -6146,7 +6162,7 @@ Protocol / Packets / Volume / Last / Country (flag) = details.
 Recognised services: DNS (with DNS server), DoT (port 853), DoH (dns.google/cloudflare-dns.com), mDNS (e.g. _airplay._tcp.local) and SSDP (UPnP device descriptions).
 Below the connections are the protocol bar, the percentage distribution and the line DNS servers in use (up to four servers).
 
-• Click a device to filter; click it again or use Filter: all to clear. Double-click opens the device profile. Start and Info are on top, Analysis and FB below. The FB button opens a maximized window with box events, TR-064 and the embedded capture page; Open externally starts the browser as a backup.
+• Click a device to filter; click it again or use Filter: all to clear. Double-click opens the device profile. Start and Info are on top, Analysis and FB below; the five options sit next to them in two rows. Clicking FB opens the box capture page in the browser; right-click opens the maximized window with box events and TR-064.
 • The search field above the table searches all connections by name, domain, IP or protocol.
 • Click a column header to sort; click again to reverse. Sorting and scroll position survive updates.
 • HTML export saves the connections and the percentage distribution as an HTML file in the computer subfolder (local only).
@@ -7068,8 +7084,7 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             }
         }
 
-        // Mitschnittseite der Box eingebettet - mit externem Browser als Backup
-        // Eigenes maximiertes FB-Fenster: Ereignisse, TR-064, eingebetteter Mitschnitt
+        // Eigenes maximiertes FB-Fenster: Ereignisse und TR-064
         private void ShowFbWindow(int page)
         {
             if (fbForm != null && !fbForm.IsDisposed)
@@ -7089,63 +7104,14 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             f.WindowState = FormWindowState.Maximized;
             f.MinimumSize = new Size(700, 500);
 
-            // WebBrowser verwendet IE: fuer diese EXE den IE11-Modus aktivieren
-            try
-            {
-                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(
-                    @"Software\Microsoft\Internet Explorer\MAIN\FeatureControl\FEATURE_BROWSER_EMULATION"))
-                {
-                    if (key != null) key.SetValue(Path.GetFileName(Application.ExecutablePath), 11001, RegistryValueKind.DWord);
-                }
-            }
-            catch { }
-
             Panel pages = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg };
             fbPages = pages;
             if (boxEventsTab != null) { boxEventsTab.Dock = DockStyle.Fill; pages.Controls.Add(boxEventsTab); }
             if (tr064Tab != null) { tr064Tab.Dock = DockStyle.Fill; pages.Controls.Add(tr064Tab); }
 
-            captureTab = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Card };
-            fbBrowser = new WebBrowser { Dock = DockStyle.Fill, ScriptErrorsSuppressed = true };
-            Label capStatus = new Label { Text = Lang.T("Lädt ... · falls die Seite leer bleibt: Extern öffnen", "Loading ... · if the page stays blank: open externally"),
-                Dock = DockStyle.Top, Height = 20, BackColor = Theme.Card, ForeColor = Theme.Muted,
-                Font = new Font("Segoe UI", 8), TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(8, 0, 0, 0) };
-            captureTab.Controls.Add(fbBrowser);
-            captureTab.Controls.Add(capStatus);
-            System.Windows.Forms.Timer capFallback = new System.Windows.Forms.Timer { Interval = 9000 };
-            capFallback.Tick += delegate
-            {
-                capFallback.Stop();
-                try
-                {
-                    if (fbBrowser.Document == null || fbBrowser.DocumentText.Length < 120)
-                        fbBrowser.Navigate(BoxCaptureUrl(1));
-                }
-                catch { }
-            };
-            fbBrowser.DocumentCompleted += delegate
-            {
-                try { capStatus.Text = "URL: " + fbBrowser.Url + " · " + Lang.T("falls leer: Extern öffnen", "if blank: open externally"); }
-                catch { }
-            };
-            Panel top = new Panel { Dock = DockStyle.Top, Height = 36, BackColor = Theme.Card };
-            Button bExt = new Button { Text = Lang.T("Extern öffnen (Backup)", "Open externally (backup)"),
-                Width = 190, Height = 26, Location = new Point(6, 5), FlatStyle = FlatStyle.Flat,
-                BackColor = Theme.Btn, ForeColor = Theme.TextColor };
-            bExt.Click += delegate { OpenBoxCapture(0); };
-            Button bReload = new Button { Text = Lang.T("Aktualisieren", "Refresh"),
-                Width = 100, Height = 26, Location = new Point(204, 5), FlatStyle = FlatStyle.Flat,
-                BackColor = Theme.Btn, ForeColor = Theme.TextColor };
-            bReload.Click += delegate { fbBrowser.Refresh(); };
-            top.Controls.Add(bExt);
-            top.Controls.Add(bReload);
-            captureTab.Controls.Add(top);
-            pages.Controls.Add(captureTab);
-
             Panel nav = new Panel { Dock = DockStyle.Top, Height = 36, BackColor = Theme.Bg };
-            fbNav = new Button[3];
-            string[] navDe = { "FB-Ereignisse", "TR-064", "Mitschnitt" },
-                     navEn = { "Box events", "TR-064", "Capture" };
+            fbNav = new Button[2];
+            string[] navDe = { "FB-Ereignisse", "TR-064" }, navEn = { "Box events", "TR-064" };
             for (int i = 0; i < fbNav.Length; i++)
             {
                 Button nb = new Button { Text = Lang.T(navDe[i], navEn[i]), FlatStyle = FlatStyle.Flat,
@@ -7161,15 +7127,9 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             f.Load += delegate { Theme.ApplyWindow(f); };
             f.FormClosing += delegate(object s, FormClosingEventArgs ev)
             {
-                capFallback.Stop();
                 if (ev.CloseReason == CloseReason.UserClosing) { ev.Cancel = true; f.Hide(); }
             };
             ShowFbPage(page >= 0 ? page : fbPage);
-            f.Shown += delegate
-            {
-                try { fbBrowser.Navigate(BoxCaptureUrl(0)); capFallback.Start(); }
-                catch (Exception ex) { Status(Lang.T("Mitschnitt konnte nicht geladen werden: ", "Capture could not be loaded: ") + ex.Message); }
-            };
             f.Show();
         }
 
@@ -7178,7 +7138,6 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             fbPage = idx;
             if (boxEventsTab != null) boxEventsTab.Visible = idx == 0;
             if (tr064Tab != null) tr064Tab.Visible = idx == 1;
-            if (captureTab != null) captureTab.Visible = idx == 2;
             if (fbNav != null)
                 for (int i = 0; i < fbNav.Length; i++)
                 {
@@ -7191,7 +7150,7 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
 
         private void ShowEmbeddedCapture()
         {
-            ShowFbWindow(2);
+            OpenBoxCapture(0);
         }
 
         private string[] CurrentIssue()
@@ -7406,17 +7365,17 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                 {
                     outText.AppendLine(Lang.T("GERÄTE", "DEVICES"));
                     outText.AppendLine(new string('─', 100));
-                    outText.Append("  ").Append(CutText(Lang.T("Name", "Name"), 20).PadRight(22))
-                         .Append(CutText("IP", 16).PadRight(18))
-                         .Append(CutText("MAC", 18).PadRight(20))
-                         .Append(CutText(Lang.T("Profil", "Profile"), 14).PadRight(16))
+                    outText.Append("  ").Append(Lang.T("Name", "Name").PadRight(22))
+                         .Append("IP".PadRight(18))
+                         .Append("MAC".PadRight(20))
+                         .Append(Lang.T("Profil", "Profile").PadRight(16))
                          .Append(Lang.T("WAN", "WAN")).AppendLine();
                     top = true;
                 }
-                outText.Append("  ").Append(CutText(v[0], 20).PadRight(22))
-                     .Append(CutText(v[1], 16).PadRight(18))
-                     .Append(CutText(v[2], 18).PadRight(20))
-                     .Append(CutText(v[3], 14).PadRight(16))
+                outText.Append("  ").Append(v[0].PadRight(22))
+                     .Append(v[1].PadRight(18))
+                     .Append(v[2].PadRight(20))
+                     .Append(v[3].PadRight(16))
                      .AppendLine(v[4]);
             }
 
