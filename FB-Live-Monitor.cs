@@ -2841,6 +2841,12 @@ namespace FbMonitorNative
         private Panel tr064Tab;
         private TextBox tr064Search, tr064View;
         private DataGridView dgTr064Devices;
+        private SplitContainer tr064Split;
+        private int[] savedTr064Widths = new int[0];
+        private int savedTr064Height = 190;
+        private int tr064SortCol = -1;
+        private SortOrder tr064SortDir = SortOrder.Ascending;
+        private System.Windows.Forms.Timer tr064SaveTimer;
         private readonly List<string[]> tr064Rows = new List<string[]>();
         private readonly Dictionary<string, string> wlanCache = new Dictionary<string, string>();
         private DateTime lastWlanFetch = DateTime.MinValue;
@@ -3049,6 +3055,20 @@ namespace FbMonitorNative
                         if (p.Length == 4 && int.TryParse(p[0], out x) && int.TryParse(p[1], out y) &&
                             int.TryParse(p[2], out w) && int.TryParse(p[3], out h)) savedAnalyseBounds = new Rectangle(x, y, w, h);
                     }
+                    else if (k == "tr064height") { int h; if (int.TryParse(v, out h)) savedTr064Height = h; }
+                    else if (k == "tr064cols")
+                        savedTr064Widths = v.Split('|').Select(x => { int w; return int.TryParse(x, out w) ? w : 0; }).ToArray();
+                    else if (k == "tr064sort")
+                    {
+                        string[] p = v.Split(';');
+                        int c;
+                        if (p.Length == 2 && int.TryParse(p[0], out c))
+                        {
+                            tr064SortCol = c;
+                            tr064SortDir = p[1].Equals("Descending", StringComparison.OrdinalIgnoreCase) ?
+                                SortOrder.Descending : SortOrder.Ascending;
+                        }
+                    }
                 }
             }
             catch { }
@@ -3084,7 +3104,13 @@ namespace FbMonitorNative
                     "profile=" + savedProfileBounds.X + ";" + savedProfileBounds.Y + ";" +
                                 savedProfileBounds.Width + ";" + savedProfileBounds.Height,
                     "analyse=" + savedAnalyseBounds.X + ";" + savedAnalyseBounds.Y + ";" +
-                                savedAnalyseBounds.Width + ";" + savedAnalyseBounds.Height
+                                savedAnalyseBounds.Width + ";" + savedAnalyseBounds.Height,
+                    "tr064height=" + Math.Max(100,
+                        tr064Split != null ? tr064Split.SplitterDistance : savedTr064Height),
+                    "tr064cols=" + (dgTr064Devices != null
+                        ? string.Join("|", dgTr064Devices.Columns.Cast<DataGridViewColumn>()
+                              .Select(c => c.Width.ToString()).ToArray()) : ""),
+                    "tr064sort=" + tr064SortCol + ";" + tr064SortDir
                 };
                 if (!string.IsNullOrEmpty(boxModel) && cmbIface != null && cmbIface.Items.Count > 0)
                 {
@@ -3099,6 +3125,17 @@ namespace FbMonitorNative
                 File.WriteAllLines(settingsPath, lines.ToArray());
             }
             catch { }
+        }
+
+        // Layout der Geraetetabelle gebuendelt speichern (nicht bei jedem Mauspixel)
+        private void QueueTr064LayoutSave()
+        {
+            if (tr064SaveTimer == null)
+            {
+                tr064SaveTimer = new System.Windows.Forms.Timer { Interval = 600 };
+                tr064SaveTimer.Tick += delegate { tr064SaveTimer.Stop(); SaveSettings(); };
+            }
+            tr064SaveTimer.Start();
         }
 
         // Geraetedaten: eine Datei statt drei - [Names], [Macs], [Known]
@@ -3840,19 +3877,56 @@ namespace FbMonitorNative
             };
             SetText(tr064View, "Keine TR-064-Werte gelesen - nach dem Verbinden verfügbar.",
                                "No TR-064 values read - available after connecting.");
-            // Echte Geraetetabelle: Spalten nebeneinander, Werte ungekuerzt
+            // Echte Geraetetabelle: Spalten nebeneinander, Breiten ziehbar, Hoehe verschiebbar
             dgTr064Devices = MakeGrid("", "", "", "", "", "", "");
             string[] devHeadsDe = { "Name", "IP", "MAC", "Profil", "WAN", "Anbindung", "Tempo" };
             string[] devHeadsEn = { "Name", "IP", "MAC", "Profile", "WAN", "Connection", "Speed" };
             for (int i = 0; i < devHeadsDe.Length; i++) SetHeader(dgTr064Devices, i, devHeadsDe[i], devHeadsEn[i]);
-            dgTr064Devices.Dock = DockStyle.Top;
-            dgTr064Devices.Height = 190;
-            dgTr064Devices.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.AllCells;
+            dgTr064Devices.Dock = DockStyle.Fill;
+            dgTr064Devices.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
+            dgTr064Devices.AllowUserToResizeColumns = true;
+            dgTr064Devices.AllowUserToResizeRows = false;
+            dgTr064Devices.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
+            dgTr064Devices.RowTemplate.Height = 22;
             dgTr064Devices.ScrollBars = ScrollBars.Both;
+            int[] defWidths = { 200, 125, 155, 110, 105, 95, 95 };
+            for (int i = 0; i < dgTr064Devices.Columns.Count; i++)
+            {
+                dgTr064Devices.Columns[i].Width = i < savedTr064Widths.Length && savedTr064Widths[i] >= 30
+                    ? savedTr064Widths[i] : defWidths[i];
+                dgTr064Devices.Columns[i].SortMode = DataGridViewColumnSortMode.Programmatic;
+            }
+            dgTr064Devices.ColumnWidthChanged += delegate { QueueTr064LayoutSave(); };
+            dgTr064Devices.ColumnHeaderMouseClick += delegate(object s, DataGridViewCellMouseEventArgs e)
+            {
+                if (e.Button != MouseButtons.Left || e.ColumnIndex < 0) return;
+                if (tr064SortCol == e.ColumnIndex)
+                    tr064SortDir = tr064SortDir == SortOrder.Ascending ? SortOrder.Descending : SortOrder.Ascending;
+                else
+                {
+                    tr064SortCol = e.ColumnIndex;
+                    tr064SortDir = SortOrder.Ascending;
+                }
+                FillTr064View();
+                QueueTr064LayoutSave();
+            };
+
+            SplitContainer split = new SplitContainer
+            {
+                Dock = DockStyle.Fill,
+                BackColor = Theme.Card,
+                Orientation = Orientation.Horizontal,
+                SplitterDistance = Math.Max(60, Math.Min(savedTr064Height, 600)),
+                Panel1MinSize = 60,
+                Panel2MinSize = 60
+            };
+            tr064Split = split;
+            split.Panel1.Controls.Add(dgTr064Devices);
+            split.Panel2.Controls.Add(tr064View);
+            split.SplitterMoved += delegate { QueueTr064LayoutSave(); };
 
             Panel tpanel = new Panel { Dock = DockStyle.Fill };
-            tpanel.Controls.Add(tr064View);
-            tpanel.Controls.Add(dgTr064Devices);
+            tpanel.Controls.Add(split);
             FlowLayoutPanel ttools = new FlowLayoutPanel
             {
                 Dock = DockStyle.Top, Height = 30, WrapContents = false, BackColor = Theme.Card,
@@ -6082,7 +6156,7 @@ Zeigt live: Name, IP, MAC, Hersteller, vermutetes System, Status (aktiv/Leerlauf
 ANALYSEN-FENSTER (schmaler Button „Analysen“ unter den Buttons Start/FB/Info; auch per Klick auf eine Windows-Benachrichtigung): eigene große Ansicht mit den Bereichen Probleme, Payload, FB-Ereignisse und TR-064 (umschaltbar per Button) — alles ausführlich auf einem Blick. Position und Größe werden gespeichert; beide Zusatzfenster öffnen standardmäßig maximiert und folgen dem hellen/dunklen Design.
 Probleme = gesammelte Fehler und Warnungen (neueste zuerst), farblich nach Schwere. Rechtsklick auf eine Meldung zeigt Details (Gerät, Fakten, passende Verbindungen, Log-Auszug), filtert das Gerät, öffnet sein Profil, springt ins Log oder kopiert die Meldung. Der Probleme-Export speichert alle Meldungen als HTML-Datei im Rechner-Unterordner; Einträge werden nicht automatisch gelöscht, das Suchfeld filtert nach Text, Art oder Uhrzeit. Auch auffällige Pakete werden gemeldet: ICMP nicht erreichbar/Redirect/Zeitüberschreitung sowie DNS-Fehler (z. B. NXDOMAIN). DoH-/DoT-Hinweise zeigen, wenn ein Gerät verschlüsseltes DNS an einen externen Anbieter richtet — je Gerät und Ziel nur einmal. Ein MAC-Wechsel bei derselben IP (etwa durch Zufalls-MAC) wird ebenfalls als Hinweis gemeldet. Weitere Hinweise: Portscan (viele Ports in 10 Sekunden), SYN ohne SYN-ACK, RST ohne Verbindung, HTTP-5xx-Fehler und ein zweiter DHCP-Server im Netz. Ist oben 'Melden' aktiviert, erscheint jedes neue Problem und jedes neue Gerät zusätzlich als Windows-Benachrichtigung neben der Uhr — auch bei minimiertem Fenster; ein Klick auf die Meldung öffnet das Analysen-Fenster mit der Register Probleme.
 FB-Ereignisse = Meldungen aus dem Box-Log (Oberfläche #/log), gelesen über data.lua?page=log mit der bestehenden Sitzung, etwa einmal pro Minute aktualisiert — mit Suche und HTML-Export.
-TR-064 zeigt außerdem die Geräteliste der Box als Tabelle mit den Spalten Name, IP, MAC, Profil, WAN, Anbindung WLAN/LAN und Tempo (sofern die Box es meldet), dazu die Kindersicherungs-Sperren; im Geräteprofil stehen WLAN-Tempo, Signalstärke und Kanalbreite.
+TR-064 zeigt außerdem die Geräteliste der Box als Tabelle mit den Spalten Name, IP, MAC, Profil, WAN, Anbindung WLAN/LAN und Tempo (sofern die Box es meldet), dazu die Kindersicherungs-Sperren. Die Tabellenhöhe ist am Trenner verschiebbar, die Spaltenbreiten sind ziehbar (Zeilenhöhe bleibt fest); ein Klick auf eine Spaltenüberschrift sortiert, IP-Adressen numerisch (192.168.1.10 vor .11). Höhe, Breiten und Sortierung werden gespeichert. Im Geräteprofil stehen WLAN-Tempo, Signalstärke und Kanalbreite.
 
 TRAFFIC ÜBER ZEIT
 Der Chart links oben zeigt den Datenverkehr der letzten zwei Minuten (2-Sekunden-Intervalle) als Fläche; unten stehen Start- und Endzeit, oben rechts die Spitze im Zeitfenster.",
@@ -6200,7 +6274,7 @@ Shows live: name, IP, MAC, vendor, suspected system, status, first and last cont
 ANALYSIS WINDOW (narrow 'Analysis' button below the Start/FB/Info buttons; also via clicking a Windows notification): a large separate view with the Issues, Payload, Box events and TR-064 sections (switch with buttons) - everything in detail at a glance. Position and size are saved, the window follows the light/dark theme.
 Issues = collected errors and warnings (newest first), coloured by severity. Right-click an issue shows details (device, facts, related connections, log excerpt), filters the device, opens its profile, jumps to the log or copies the message. The issues export saves all messages as an HTML file in the computer subfolder; entries are never deleted automatically, the search box filters by text, type or time. Unusual packets are reported too: ICMP unreachable/redirect/time exceeded and DNS errors (e.g. NXDOMAIN). DoH/DoT hints show encrypted DNS at an external provider - once per device and target. MAC changes on the same IP, port scans (many ports in 10 seconds), SYN without SYN-ACK, RST without connection, HTTP 5xx errors and a second DHCP server are reported as well. With 'Notify' enabled in the header, every new issue and every new device also appears as a Windows notification near the clock - even when minimized; clicking the message opens the analysis window on the Issues tab.
 Box events = messages from the box log (UI #/log), read via data.lua?page=log with the existing session and refreshed about once a minute - with search and HTML export.
-TR-064 also shows the box device list as a table with the columns name, IP, MAC, profile, WAN, Wi-Fi/LAN connection and speed (if the box reports it), plus parental-control blocks; the device profile includes Wi-Fi speed, signal strength and channel width.
+TR-064 also shows the box device list as a table with the columns name, IP, MAC, profile, WAN, Wi-Fi/LAN connection and speed (if the box reports it), plus parental-control blocks. The table height can be dragged at the divider, column widths are resizable (row height stays fixed); clicking a column header sorts, IP addresses numerically (192.168.1.10 before .11). Height, widths and sort order are saved. The device profile includes Wi-Fi speed, signal strength and channel width.
 
 TRAFFIC OVER TIME
 The chart at the top left shows traffic of the last two minutes (2-second intervals) as an area; start and end times are at the bottom, the peak at the top right.",
@@ -7392,6 +7466,29 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             dgBoxEvents.ResumeLayout();
         }
 
+        // IP numerisch vergleichen: 192.168.1.10 kommt vor 192.168.1.9 und .11
+        private static int CompareIp(string x, string y)
+        {
+            string[] a = (x ?? "").Split('.');
+            string[] b = (y ?? "").Split('.');
+            int n = Math.Min(a.Length, b.Length);
+            for (int i = 0; i < n; i++)
+            {
+                int ai, bi;
+                if (int.TryParse(a[i], out ai) && int.TryParse(b[i], out bi))
+                {
+                    int r = ai.CompareTo(bi);
+                    if (r != 0) return r;
+                }
+                else
+                {
+                    int r = string.Compare(a[i], b[i], StringComparison.OrdinalIgnoreCase);
+                    if (r != 0) return r;
+                }
+            }
+            return a.Length.CompareTo(b.Length);
+        }
+
         // Gerätedaten aus GERAETELISTE + SPERREN: Name, IP, MAC, Profil, WAN, Anbindung, Tempo
         private static string[] DeviceFields(string[] r, Dictionary<string, string> blocks)
         {
@@ -7435,15 +7532,32 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                 if (r[0] == "SPERREN") blocks[r[1]] = r[2];
             if (dgTr064Devices != null)
             {
-                dgTr064Devices.SuspendLayout();
-                dgTr064Devices.Rows.Clear();
+                List<string[]> deviceRows = new List<string[]>();
                 foreach (string[] r in tr064Rows)
                 {
                     if (r[0] != "GERAETELISTE") continue;
                     string[] v = DeviceFields(r, blocks);
                     if (term.Length > 0 && string.Join(" ", v).IndexOf(term, StringComparison.OrdinalIgnoreCase) < 0) continue;
-                    dgTr064Devices.Rows.Add(v);
+                    deviceRows.Add(v);
                 }
+                if (tr064SortCol >= 0 && tr064SortCol < 7 && deviceRows.Count > 1)
+                {
+                    int col = tr064SortCol;
+                    bool desc = tr064SortDir == SortOrder.Descending;
+                    deviceRows.Sort(delegate(string[] a, string[] b)
+                    {
+                        int r = col == 1 ? CompareIp(a[1], b[1]) :
+                            string.Compare(a[col] ?? "", b[col] ?? "", StringComparison.OrdinalIgnoreCase);
+                        return desc ? -r : r;
+                    });
+                }
+                dgTr064Devices.SuspendLayout();
+                dgTr064Devices.Rows.Clear();
+                foreach (string[] v in deviceRows) dgTr064Devices.Rows.Add(v);
+                for (int i = 0; i < dgTr064Devices.Columns.Count; i++)
+                    dgTr064Devices.Columns[i].HeaderCell.SortGlyphDirection = i == tr064SortCol
+                        ? (tr064SortDir == SortOrder.Ascending ? SortOrder.Ascending : SortOrder.Descending)
+                        : SortOrder.None;
                 dgTr064Devices.ResumeLayout();
             }
 
