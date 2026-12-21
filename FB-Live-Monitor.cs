@@ -29,9 +29,9 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("FB Live-Monitor")]
 [assembly: AssemblyProduct("FB Monitor")]
 [assembly: AssemblyDescription("Nativer Live-Monitor fuer den FB-Paketmitschnitt")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
-[assembly: AssemblyInformationalVersion("1.2")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
+[assembly: AssemblyInformationalVersion("1.3")]
 
 namespace FbMonitorNative
 {
@@ -6316,7 +6316,7 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             string[] texts = Lang.English ? textsEn : textsDe;
             // Version = Release-Nummer - Build-Datum/-Uhrzeit der EXE
             texts[0] = texts[0].Replace("{VERSION}",
-                "1.2 - " + File.GetLastWriteTime(Application.ExecutablePath).ToString("yy.MM.dd HH:mm", De));
+                "1.3 - " + File.GetLastWriteTime(Application.ExecutablePath).ToString("yy.MM.dd HH:mm", De));
             using (Form h = new Form())
             {
                 h.Text = Lang.T("Hilfe - FB-Live-Monitor", "Help - FB-Live-Monitor");
