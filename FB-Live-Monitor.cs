@@ -2372,7 +2372,10 @@ namespace FbMonitorNative
         private readonly List<Action> langActions = new List<Action>();
         private Label head, sub;
         private Label zielLabel;
-        private FlowLayoutPanel protoRow;
+        private FlowLayoutPanel protoRow, pfTools;
+        private TextBox pfSearch;
+        private Button pfExport;
+        private List<string[]> lastProfileRows = new List<string[]>();
         private string lastProtoKey;
         private DarkScrollBar gridBar;
         private bool gridBarSyncing;
@@ -2426,7 +2429,7 @@ namespace FbMonitorNative
             };
             facts = new TextBox
             {
-                Multiline = true, ReadOnly = true, Dock = DockStyle.Top, Height = 300,
+                Multiline = true, ReadOnly = true, Dock = DockStyle.Top, Height = 210,
                 ScrollBars = ScrollBars.Vertical, BackColor = Theme.Input, ForeColor = Theme.TextColor,
                 Font = new Font("Consolas", 10.5f), BorderStyle = BorderStyle.None, WordWrap = false
             };
@@ -2558,13 +2561,33 @@ namespace FbMonitorNative
                     e.Graphics.DrawString(cc, e.CellStyle.Font, tb, e.CellBounds.X + 43, e.CellBounds.Y + e.CellBounds.Height / 2f, sf);
                 e.Handled = true;
             };
-            Button close = new Button
+            pfTools = new FlowLayoutPanel
             {
-                Text = Lang.T("Schließen", "Close"), Dock = DockStyle.Bottom, Height = 30, FlatStyle = FlatStyle.Flat,
-                BackColor = Theme.Btn, ForeColor = Theme.TextColor
+                Dock = DockStyle.Top, Height = 30, WrapContents = false, BackColor = Theme.Bg,
+                Padding = new Padding(6, 2, 0, 0), Margin = Padding.Empty
             };
-            langActions.Add(delegate { close.Text = Lang.T("Schließen", "Close"); });
-            close.Click += delegate { Close(); };
+            Label pfLab = new Label { Text = Lang.T("Suche:", "Search:"), Width = 52, Height = 23,
+                ForeColor = Theme.Muted, Font = new Font("Segoe UI", 9), TextAlign = ContentAlignment.MiddleLeft,
+                Margin = new Padding(2, 2, 4, 0) };
+            pfSearch = new TextBox { Width = 200, Height = 22, BackColor = Theme.Input, ForeColor = Theme.TextColor,
+                Font = new Font("Segoe UI", 9), Margin = new Padding(0, 1, 6, 0) };
+            pfSearch.TextChanged += delegate { RefreshData(); };
+            pfExport = new Button { Text = Lang.T("Verbindungen exportieren", "Export connections"),
+                FlatStyle = FlatStyle.Flat, Height = 24, Width = 190,
+                BackColor = Theme.Btn, ForeColor = Theme.TextColor, Margin = new Padding(0, 1, 6, 0) };
+            pfExport.Click += delegate
+            {
+                List<string[]> rows = FilteredProfileRows();
+                owner.ExportProfileConnections(Ip, rows);
+            };
+            pfTools.Controls.Add(pfLab);
+            pfTools.Controls.Add(pfSearch);
+            pfTools.Controls.Add(pfExport);
+            langActions.Add(delegate
+            {
+                pfLab.Text = Lang.T("Suche:", "Search:");
+                pfExport.Text = Lang.T("Verbindungen exportieren", "Export connections");
+            });
             gridBar = new DarkScrollBar
             {
                 Dock = DockStyle.Right, Width = 10, BackColor = Theme.Card, ForeColor = Theme.TextColor, Visible = false
@@ -2592,12 +2615,12 @@ namespace FbMonitorNative
             gridPanel.Controls.Add(gridBar);
             Controls.Add(gridPanel);
             Controls.Add(sub);
+            Controls.Add(pfTools);
             Controls.Add(protoRow);
             Controls.Add(zielLabel);
             Controls.Add(timeline);
             Controls.Add(facts);
             Controls.Add(head);
-            Controls.Add(close);
             tick = new System.Windows.Forms.Timer { Interval = 1000 };
             tick.Tick += delegate { RefreshData(); };
             Load += delegate { Theme.ApplyWindow(this); Theme.ApplyScroll(facts, grid); RefreshData(); tick.Start(); };
@@ -2619,11 +2642,28 @@ namespace FbMonitorNative
             gridBarSyncing = false;
         }
 
+        private List<string[]> FilteredProfileRows()
+        {
+            string term = pfSearch != null ? pfSearch.Text.Trim() : "";
+            if (term.Length == 0) return lastProfileRows;
+            List<string[]> res = new List<string[]>();
+            foreach (string[] r in lastProfileRows)
+            {
+                bool hit = false;
+                foreach (string c in r)
+                    if (c != null && c.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0) { hit = true; break; }
+                if (hit) res.Add(r);
+            }
+            return res;
+        }
+
         public void RefreshData()
         {
             if (!IsHandleCreated) return;
             List<string[]> rows;
             string text = owner.CollectProfile(Ip, out rows);
+            lastProfileRows = rows;
+            rows = FilteredProfileRows();
             text = text.Replace("\r\n", "\n").Replace("\n", "\r\n");   // TextBox braucht CRLF
             if (text != lastFacts)
             {
@@ -3878,9 +3918,9 @@ namespace FbMonitorNative
             SetText(tr064View, "Keine TR-064-Werte gelesen - nach dem Verbinden verfügbar.",
                                "No TR-064 values read - available after connecting.");
             // Echte Geraetetabelle: Spalten nebeneinander, Breiten ziehbar, Hoehe verschiebbar
-            dgTr064Devices = MakeGrid("", "", "", "", "", "", "");
-            string[] devHeadsDe = { "Name", "IP", "MAC", "Profil", "WAN", "Anbindung", "Tempo" };
-            string[] devHeadsEn = { "Name", "IP", "MAC", "Profile", "WAN", "Connection", "Speed" };
+            dgTr064Devices = MakeGrid("", "", "", "", "", "", "", "", "");
+            string[] devHeadsDe = { "Name", "IP", "MAC", "Profil", "WAN", "Anbindung", "Band", "Tempo", "WLAN-Details" };
+            string[] devHeadsEn = { "Name", "IP", "MAC", "Profile", "WAN", "Connection", "Band", "Speed", "Wi-Fi details" };
             for (int i = 0; i < devHeadsDe.Length; i++) SetHeader(dgTr064Devices, i, devHeadsDe[i], devHeadsEn[i]);
             dgTr064Devices.Dock = DockStyle.Fill;
             dgTr064Devices.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
@@ -3889,7 +3929,7 @@ namespace FbMonitorNative
             dgTr064Devices.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
             dgTr064Devices.RowTemplate.Height = 22;
             dgTr064Devices.ScrollBars = ScrollBars.Both;
-            int[] defWidths = { 200, 125, 155, 110, 105, 95, 95 };
+            int[] defWidths = { 200, 125, 155, 110, 105, 95, 80, 100, 210 };
             for (int i = 0; i < dgTr064Devices.Columns.Count; i++)
             {
                 dgTr064Devices.Columns[i].Width = i < savedTr064Widths.Length && savedTr064Widths[i] >= 30
@@ -4328,6 +4368,57 @@ namespace FbMonitorNative
             catch (Exception ex) { Status(Lang.T("Export fehlgeschlagen: ", "Export failed: ") + ex.Message); }
         }
 
+        // Verbindungsziele aus dem Geraeteprofil als HTML-Datei
+        public void ExportProfileConnections(string ip, List<string[]> rows)
+        {
+            try
+            {
+                string dir = Path.GetDirectoryName(settingsPath);
+                string safe = Regex.Replace(LabelOf(ip) ?? ip, "[^A-Za-z0-9_-]", "_");
+                string path = Path.Combine(dir, "geraet_" + CutName(safe, 40) + "_" +
+                    DateTime.Now.ToString("yyyyMMdd_HHmmss", De) + ".html");
+                StringBuilder h = new StringBuilder();
+                h.AppendLine("<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\">");
+                h.AppendLine("<title>FBLM - " + WebUtility.HtmlEncode(LabelOf(ip)) + "</title>");
+                string bg = Theme.Light ? "#f5f7fa" : "#0b1524";
+                string fg = Theme.Light ? "#1e293b" : "#e8f0fc";
+                string border = Theme.Light ? "#cbd5e1" : "#26405c";
+                string thBg = Theme.Light ? "#e7edf4" : "#16283f";
+                h.AppendLine("<style>body{font-family:'Segoe UI',Arial;background:" + bg + ";color:" + fg + ";margin:20px}" +
+                    "table{border-collapse:collapse;width:100%}th,td{border:1px solid " + border +
+                    ";padding:5px;text-align:left}th{background:" + thBg + "}</style></head><body>");
+                h.AppendLine("<h2>FBLM - " + WebUtility.HtmlEncode(LabelOf(ip)) + " (" +
+                    WebUtility.HtmlEncode(ip) + ") - " +
+                    DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss", De) + "</h2>");
+                h.AppendLine(BoxInfoHtml());
+                h.AppendLine("<p>" + WebUtility.HtmlEncode(rows.Count + " " +
+                    Lang.T("Verbindungsziele", "destinations")) + "</p><table><tr>");
+                string[] heads = { Lang.T("Ziel", "Destination"), "IP", Lang.T("Kategorie", "Category"),
+                    Lang.T("Protokoll", "Protocol"), Lang.T("↑ Upload", "↑ Upload"),
+                    Lang.T("↓ Download", "↓ Download"), Lang.T("Pakete", "Packets"),
+                    Lang.T("Land", "Country"), Lang.T("Zuletzt", "Last") };
+                for (int c = 0; c < heads.Length; c++)
+                    h.Append("<th>").Append(WebUtility.HtmlEncode(heads[c])).Append("</th>");
+                h.AppendLine("</tr>");
+                foreach (string[] r in rows)
+                {
+                    h.Append("<tr>");
+                    for (int c = 0; c < heads.Length; c++)
+                        h.Append("<td>").Append(WebUtility.HtmlEncode(c < r.Length ? r[c] : "")).Append("</td>");
+                    h.AppendLine("</tr>");
+                }
+                h.AppendLine("</table></body></html>");
+                File.WriteAllText(path, h.ToString(), Encoding.UTF8);
+                Status(Lang.T("HTML-Export gespeichert: ", "HTML export saved: ") + path);
+            }
+            catch (Exception ex) { Status(Lang.T("Export fehlgeschlagen: ", "Export failed: ") + ex.Message); }
+        }
+
+        private static string CutName(string s, int max)
+        {
+            return s.Length > max ? s.Substring(0, max) : s;
+        }
+
         // Redigierte Payload-Eintraege als HTML-Karten (hell/dunkel je nach Design)
         private static string CellText(DataGridViewRow r, int i)
         {
@@ -4535,7 +4626,8 @@ namespace FbMonitorNative
                     h.Append("<h3>").Append(Lang.T("Geräte", "Devices")).Append("</h3><table><tr>");
                     foreach (string col in new string[] { Lang.T("Name", "Name"), "IP", "MAC",
                               Lang.T("Profil", "Profile"), "WAN",
-                              Lang.T("Anbindung", "Connection"), Lang.T("Tempo", "Speed") })
+                              Lang.T("Anbindung", "Connection"), "Band",
+                              Lang.T("Tempo", "Speed"), Lang.T("WLAN-Details", "Wi-Fi details") })
                         h.Append("<th>").Append(WebUtility.HtmlEncode(col)).Append("</th>");
                     h.AppendLine("</tr>");
                     foreach (string[] v in deviceRows)
@@ -6153,10 +6245,10 @@ UNTEN LINKS
 Pro Gerät = jedes Gerät mit Hersteller und Paketanzahl. Spaltenbreiten können mit der Maus angepasst werden; der System-Hinweis steht im Geräteprofil. «Zufalls-MAC» kennzeichnet Geräte im Privatsphäre-Modus. Doppelklick öffnet das Geräteprofil. Log = Ereignisse und Fehler.
 GERÄTEPROFIL (Doppelklick auf ein Gerät in Verbindungen oder Pro Gerät)
 Zeigt live: Name, IP, MAC, Hersteller, vermutetes System, Status (aktiv/Leerlauf/inaktiv), erster und letzter Kontakt, Pakete, Volumen, aktuelle Rate, Inhalte-Kategorien, erkannte Dienste (mDNS/SSDP) und genutzte DNS-Server. Zusätzlich: HTTP-User-Agent und Statuscodes, HTTP-Server-Header von Geräten im Netz, TCP-Kennzahlen (SYN/SYN-ACK/RST/SYN erneut/ohne Antwort), TLS-JA3-Fingerprint mit TLS-Version/ALPN/GREASE, DHCP-Lease mit Router/DNS/Domäne/Client-ID sowie Broadcast-/Multicast-Last (auch mDNS/SSDP-Pakete). Darunter stehen alle Ziele (nicht nur die größten) mit aufgelöstem Namen bzw. Domain, Ziel-IP, Kategorie, Protokoll, Upload, Download, Paketanzahl, Land (Flagge) und letztem Kontakt — sortierbar und per Spaltenzug breitenverstellbar. über der Zieltabelle zeigt ein kleines Chart den Aktivitätsverlauf des Geräts (2-Sekunden-Fenster); darunter stehen die Verbindungsziele mit Anzahl und Protokollfarben wie im Hauptfenster. Rechtsklick auf ein Ziel öffnet ein Menü: die IP im Standardbrowser suchen (Standard: DuckDuckGo, Suchdienst in der INI unter [Search] einstellbar), `http://IP` öffnen oder die IP kopieren. Fensterposition und -größe werden gespeichert; das Profil folgt dem hellen/dunklen Design.
-ANALYSEN-FENSTER (schmaler Button „Analysen“ unter den Buttons Start/FB/Info; auch per Klick auf eine Windows-Benachrichtigung): eigene große Ansicht mit den Bereichen Probleme, Payload, FB-Ereignisse und TR-064 (umschaltbar per Button) — alles ausführlich auf einem Blick. Position und Größe werden gespeichert; beide Zusatzfenster öffnen standardmäßig maximiert und folgen dem hellen/dunklen Design.
+ZUSATZFENSTER (Buttons „Analysen“ und „FB“ unter Start/Info; Analysen auch per Klick auf eine Windows-Benachrichtigung): „Analysen“ zeigt Probleme und Payload, das maximierte „FB“-Fenster zeigt FB-Ereignisse, TR-064 und einen Mitschnitt-Button für den Browser. Position und Größe werden gespeichert; beide Zusatzfenster öffnen standardmäßig maximiert und folgen dem hellen/dunklen Design. Das Info-Fenster enthält unten einen anklickbaren Verweis auf https://github.com/FPAA/FB-Live-Monitor.
 Probleme = gesammelte Fehler und Warnungen (neueste zuerst), farblich nach Schwere. Rechtsklick auf eine Meldung zeigt Details (Gerät, Fakten, passende Verbindungen, Log-Auszug), filtert das Gerät, öffnet sein Profil, springt ins Log oder kopiert die Meldung. Der Probleme-Export speichert alle Meldungen als HTML-Datei im Rechner-Unterordner; Einträge werden nicht automatisch gelöscht, das Suchfeld filtert nach Text, Art oder Uhrzeit. Auch auffällige Pakete werden gemeldet: ICMP nicht erreichbar/Redirect/Zeitüberschreitung sowie DNS-Fehler (z. B. NXDOMAIN). DoH-/DoT-Hinweise zeigen, wenn ein Gerät verschlüsseltes DNS an einen externen Anbieter richtet — je Gerät und Ziel nur einmal. Ein MAC-Wechsel bei derselben IP (etwa durch Zufalls-MAC) wird ebenfalls als Hinweis gemeldet. Weitere Hinweise: Portscan (viele Ports in 10 Sekunden), SYN ohne SYN-ACK, RST ohne Verbindung, HTTP-5xx-Fehler und ein zweiter DHCP-Server im Netz. Ist oben 'Melden' aktiviert, erscheint jedes neue Problem und jedes neue Gerät zusätzlich als Windows-Benachrichtigung neben der Uhr — auch bei minimiertem Fenster; ein Klick auf die Meldung öffnet das Analysen-Fenster mit der Register Probleme.
 FB-Ereignisse = Meldungen aus dem Box-Log (Oberfläche #/log), gelesen über data.lua?page=log mit der bestehenden Sitzung, etwa einmal pro Minute aktualisiert — mit Suche und HTML-Export.
-TR-064 zeigt außerdem die Geräteliste der Box als Tabelle mit den Spalten Name, IP, MAC, Profil, WAN, Anbindung WLAN/LAN und Tempo (sofern die Box es meldet), dazu die Kindersicherungs-Sperren. Die Tabellenhöhe ist am Trenner verschiebbar, die Spaltenbreiten sind ziehbar (Zeilenhöhe bleibt fest); ein Klick auf eine Spaltenüberschrift sortiert, IP-Adressen numerisch (192.168.1.10 vor .11). Höhe, Breiten und Sortierung werden gespeichert. Im Geräteprofil stehen WLAN-Tempo, Signalstärke und Kanalbreite.
+TR-064 wird beim Verbinden geladen und etwa einmal pro Minute aktualisiert. Die Geräteliste der Box steht als Tabelle mit den Spalten Name, IP, MAC, Profil, WAN, Anbindung WLAN/LAN, Band, Tempo und WLAN-Details (Signal, Kanalbreite, Standard, sofern die Box es meldet), dazu die Kindersicherungs-Sperren und alle gelesenen WLAN-Werte der einzelnen Funkmodule. Die Tabellenhöhe ist am Trenner verschiebbar, die Spaltenbreiten sind ziehbar (Zeilenhöhe bleibt fest); ein Klick auf eine Spaltenüberschrift sortiert, IP-Adressen numerisch (192.168.1.10 vor .11). Höhe, Breiten und Sortierung werden gespeichert. Im Geräteprofil stehen oben die Verbindungsziele mit Suche und HTML-Export.
 
 TRAFFIC ÜBER ZEIT
 Der Chart links oben zeigt den Datenverkehr der letzten zwei Minuten (2-Sekunden-Intervalle) als Fläche; unten stehen Start- und Endzeit, oben rechts die Spitze im Zeitfenster.",
@@ -6270,11 +6362,11 @@ Below the connections are the protocol bar, the percentage distribution and the 
 BOTTOM LEFT
 Per device = each device with vendor and packet count. Column widths are adjustable; the system hint is in the device profile. «Random MAC» marks privacy mode. Double-click opens the device profile. Log = events and errors.
 DEVICE PROFILE (double-click a device in Connections or Per device)
-Shows live: name, IP, MAC, vendor, suspected system, status, first and last contact, packets, volume, current rate, content categories, detected services and DNS servers. Also HTTP user agent/status codes, HTTP server headers of devices in the network, TCP counters (SYN/SYN-ACK/RST/retries/no reply), TLS JA3 fingerprint with version/ALPN/GREASE, DHCP lease with router/DNS/domain/client ID and broadcast/multicast load. Below are ALL destinations with resolved name/domain, IP, category, protocol, upload, download, packets, country (flag) and last contact - sortable and resizable. A small chart above the destination table shows the device activity over time (2-second intervals); below it the number of destinations and protocol colours as in the main window. Right-click a destination: search the IP in the default browser (DuckDuckGo by default, configurable under [Search] in the INI), open http://IP or copy the IP. Window position and size are saved; both extra windows open maximized by default and follow the light/dark theme.
-ANALYSIS WINDOW (narrow 'Analysis' button below the Start/FB/Info buttons; also via clicking a Windows notification): a large separate view with the Issues, Payload, Box events and TR-064 sections (switch with buttons) - everything in detail at a glance. Position and size are saved, the window follows the light/dark theme.
+Shows live: name, IP, MAC, vendor, suspected system, status, first and last contact, packets, volume, current rate, content categories, detected services and DNS servers. Also HTTP user agent/status codes, HTTP server headers of devices in the network, TCP counters (SYN/SYN-ACK/RST/retries/no reply), TLS JA3 fingerprint with version/ALPN/GREASE, DHCP lease with router/DNS/domain/client ID and broadcast/multicast load. Below are ALL destinations with resolved name/domain, IP, category, protocol, upload, download, packets, country (flag) and last contact - with search and HTML export. A small chart above the destination table shows the device activity over time (2-second intervals); below it the number of destinations and protocol colours as in the main window. Right-click a destination: search the IP in the default browser (DuckDuckGo by default, configurable under [Search] in the INI), open http://IP or copy the IP. Window position and size are saved; both extra windows open maximized by default and follow the light/dark theme.
+EXTRA WINDOWS (buttons 'Analysis' and 'FB' below Start/Info; Analysis also via clicking a Windows notification): 'Analysis' shows Issues and Payload, the maximized 'FB' window shows box events, TR-064 and a capture button that opens the browser. Position and size are saved; both windows follow the light/dark theme. The Info window has a clickable link to https://github.com/FPAA/FB-Live-Monitor at the bottom.
 Issues = collected errors and warnings (newest first), coloured by severity. Right-click an issue shows details (device, facts, related connections, log excerpt), filters the device, opens its profile, jumps to the log or copies the message. The issues export saves all messages as an HTML file in the computer subfolder; entries are never deleted automatically, the search box filters by text, type or time. Unusual packets are reported too: ICMP unreachable/redirect/time exceeded and DNS errors (e.g. NXDOMAIN). DoH/DoT hints show encrypted DNS at an external provider - once per device and target. MAC changes on the same IP, port scans (many ports in 10 seconds), SYN without SYN-ACK, RST without connection, HTTP 5xx errors and a second DHCP server are reported as well. With 'Notify' enabled in the header, every new issue and every new device also appears as a Windows notification near the clock - even when minimized; clicking the message opens the analysis window on the Issues tab.
 Box events = messages from the box log (UI #/log), read via data.lua?page=log with the existing session and refreshed about once a minute - with search and HTML export.
-TR-064 also shows the box device list as a table with the columns name, IP, MAC, profile, WAN, Wi-Fi/LAN connection and speed (if the box reports it), plus parental-control blocks. The table height can be dragged at the divider, column widths are resizable (row height stays fixed); clicking a column header sorts, IP addresses numerically (192.168.1.10 before .11). Height, widths and sort order are saved. The device profile includes Wi-Fi speed, signal strength and channel width.
+TR-064 is loaded on connect and refreshed about once a minute. The box device list is a table with the columns name, IP, MAC, profile, WAN, Wi-Fi/LAN connection, band, speed and Wi-Fi details (signal, channel width, standard, if the box reports them), plus parental-control blocks and all readable Wi-Fi values of each radio module. The table height can be dragged at the divider, column widths are resizable (row height stays fixed); clicking a column header sorts, IP addresses numerically (192.168.1.10 before .11). Height, widths and sort order are saved. The device profile has the destination list with search and HTML export.
 
 TRAFFIC OVER TIME
 The chart at the top left shows traffic of the last two minutes (2-second intervals) as an area; start and end times are at the bottom, the peak at the top right.",
@@ -6368,13 +6460,23 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                     tc.TabPages.Add(page);
                 }
                 h.Controls.Add(tc);
-                Button close = new Button
+                // Statt Schliessen-Button: Verweis auf das Projektrepository
+                Panel foot = new Panel { Dock = DockStyle.Bottom, Height = 34, BackColor = Theme.Card };
+                LinkLabel link = new LinkLabel
                 {
-                    Text = Lang.T("Schließen", "Close"), DialogResult = DialogResult.OK, Dock = DockStyle.Bottom,
-                    Height = 40, FlatStyle = FlatStyle.Flat, BackColor = Theme.Btn, ForeColor = Theme.TextColor
+                    Text = "https://github.com/FPAA/FB-Live-Monitor",
+                    Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter,
+                    BackColor = Theme.Card, Font = new Font("Segoe UI", 9),
+                    LinkColor = Theme.Light ? Color.FromArgb(37, 99, 235) : Color.FromArgb(125, 180, 255)
                 };
-                h.Controls.Add(close);
-                h.CancelButton = close;
+                link.LinkClicked += delegate(object s, LinkLabelLinkClickedEventArgs e)
+                {
+                    try { System.Diagnostics.Process.Start(link.Text); } catch { }
+                };
+                foot.Controls.Add(link);
+                h.Controls.Add(foot);
+                h.KeyPreview = true;
+                h.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) h.Close(); };
                 h.CreateControl();
                 Theme.ApplyWindow(h);
                 h.Load += delegate { Theme.ApplyWindow(h); Theme.ApplyScroll(helpBoxes.ToArray()); };
@@ -6590,6 +6692,32 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             return res;
         }
 
+        private static string WlanVal(Dictionary<string, string> d, params string[] keys)
+        {
+            if (d == null) return null;
+            foreach (string k in keys)
+            {
+                string v;
+                if (d.TryGetValue(k, out v) && !string.IsNullOrEmpty(v)) return v.Trim();
+            }
+            return null;
+        }
+
+        private static string WlanSummary(Dictionary<string, string> d)
+        {
+            if (d == null) return "";
+            List<string> parts = new List<string>();
+            string std = WlanVal(d, "NewX_AVM-DE_Standard", "NewStandard", "Standard");
+            if (std != null) parts.Add(std.IndexOf("ax", StringComparison.OrdinalIgnoreCase) >= 0 ? "Wi-Fi 6" : std);
+            string w = WlanVal(d, "NewX_AVM-DE_ChannelWidth", "ChannelWidth");
+            if (w != null) parts.Add(w + " MHz");
+            string sig = WlanVal(d, "NewX_AVM-DE_SignalStrength", "SignalStrength");
+            if (sig != null) parts.Add(Lang.T("Signal", "Signal") + " " + sig + "%");
+            string auth = WlanVal(d, "NewAssociatedDeviceAuthState", "AssociatedDeviceAuthState");
+            if (auth == "0") parts.Add(Lang.T("nicht authentifiziert", "not authenticated"));
+            return string.Join(" · ", parts.ToArray());
+        }
+
         // WLAN-Tempo eines Geraets: alle Funkmodule der Box, per IP und MAC probieren
         private string QueryWlanSpeed(string box, string sidAuth, string basic,
                                       string action, string argument, int inst)
@@ -6602,9 +6730,9 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             return null;
         }
 
-        private string WlanSpeedOf(string box, string sidAuth, string basic, string ip, string mac)
+        private string WlanSpeedOf(string box, string sidAuth, string basic, string ip, string mac, out int inst)
         {
-            for (int inst = 1; inst <= 4; inst++)
+            for (inst = 1; inst <= 4; inst++)
             {
                 if (!string.IsNullOrEmpty(ip))
                 {
@@ -6621,6 +6749,7 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                     if (s != null) return s;
                 }
             }
+            inst = 0;
             return null;
         }
 
@@ -6654,7 +6783,55 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             get("Gerät", "urn:dslforum-org:service:DeviceInfo:1", "deviceinfo", "GetInfo");
             get("Zeit", "urn:dslforum-org:service:Time:1", "time", "GetInfo");
             get("Heimnetz", "urn:dslforum-org:service:Hosts:1", "hosts", "GetHostNumberOfEntries");
-            get("WLAN", "urn:dslforum-org:service:WLANConfiguration:1", "wlanconfig1", "GetInfo");
+            // Alle WLAN-Funkmodule der Box: GetInfo und zugeordnete Clients aufzaehlen
+            Dictionary<string, Dictionary<string, string>> wlanByIp =
+                new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, Dictionary<string, string>> wlanByMac =
+                new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+            for (int wi = 1; wi <= 4; wi++)
+            {
+                string svc = "urn:dslforum-org:service:WLANConfiguration:" + wi;
+                string ctl = "wlanconfig" + wi;
+                Dictionary<string, string> info = SoapAll(box, sidAuth, basic, "GetInfo", null, svc, ctl, false);
+                if (info.Count == 0) continue;
+                string band = WlanVal(info, "NewFrequencyBand", "NewX_AVM-DE_FrequencyBand");
+                if (band == null)
+                {
+                    string ch = WlanVal(info, "NewChannel");
+                    int chn;
+                    if (ch != null && int.TryParse(ch, out chn))
+                        band = chn >= 36 ? "5 GHz" : "2,4 GHz";
+                    else
+                        band = wi == 1 ? "2,4 GHz" : wi == 2 ? "5 GHz" : ("WLAN " + wi);
+                }
+                foreach (KeyValuePair<string, string> kv in info)
+                {
+                    string name = kv.Key.StartsWith("New") ? kv.Key.Substring(3) : kv.Key;
+                    rows.Add(new string[] { "WLAN" + wi, name, kv.Value });
+                }
+                Dictionary<string, string> tot = SoapAll(box, sidAuth, basic, "GetTotalAssociations", null, svc, ctl, false);
+                int assoc = 0;
+                string ac;
+                if (tot.TryGetValue("NewTotalAssociations", out ac)) int.TryParse(ac, out assoc);
+                for (int k = 0; k < assoc && k < 100; k++)
+                {
+                    Dictionary<string, string> d = SoapAll(box, sidAuth, basic, "X_AVM-DE_GetAssociatedDevice",
+                        "<NewAssociatedDeviceIndex>" + k + "</NewAssociatedDeviceIndex>", svc, ctl, false);
+                    if (d.Count == 0) continue;
+                    d["_Band"] = band;
+                    string aip = WlanVal(d, "NewAssociatedDeviceIPAddress");
+                    string amac = WlanVal(d, "NewAssociatedDeviceMACAddress");
+                    if (aip != null) wlanByIp[aip] = d;
+                    if (amac != null) wlanByMac[amac.ToUpperInvariant()] = d;
+                    StringBuilder ws = new StringBuilder();
+                    ws.Append(Lang.T("Band", "Band")).Append(" ").Append(band);
+                    string sp = WlanVal(d, "NewX_AVM-DE_Speed", "Speed");
+                    if (sp != null) ws.Append(" · ").Append(Lang.T("Tempo", "Speed")).Append(" ").Append(sp).Append(" Mbit/s");
+                    string sm = WlanSummary(d);
+                    if (sm.Length > 0) ws.Append(" · ").Append(sm);
+                    rows.Add(new string[] { "WLAN" + wi, aip ?? amac ?? ("Index " + k), ws.ToString() });
+                }
+            }
             // Geräteliste der Box (Hosts:1) - aktiv zuerst
             List<string[]> devices = new List<string[]>();
             List<string> deviceIps = new List<string>();
@@ -6675,16 +6852,41 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                 dev.TryGetValue("NewInterfaceType", out iftype);
                 string name = !string.IsNullOrEmpty(host) ? host : (!string.IsNullOrEmpty(mac) ? mac : ip ?? i.ToString());
                 if (!string.IsNullOrEmpty(ip)) deviceIps.Add(ip);
-                string line = (active == "1" ? Lang.T("aktiv", "active") : Lang.T("inaktiv", "inactive")) +
-                    " · " + (ip ?? "-") + " · " + (mac ?? "-") + " · " + (iftype ?? "");
-                // WLAN-Tempo fuer alle Funkmodule probieren (auch Mesh/Gast), nur wenn vorhanden
-                bool maybeWlan = string.IsNullOrEmpty(iftype) ||
-                                 iftype.IndexOf("WLAN", StringComparison.OrdinalIgnoreCase) >= 0;
-                if (maybeWlan)
+                Dictionary<string, string> wd = null;
+                if (!string.IsNullOrEmpty(ip) && wlanByIp.ContainsKey(ip)) wd = wlanByIp[ip];
+                else if (!string.IsNullOrEmpty(mac))
                 {
-                    string speed = WlanSpeedOf(box, sidAuth, basic, ip, mac);
-                    if (!string.IsNullOrEmpty(speed)) line += " · " + speed;
+                    Dictionary<string, string> hit;
+                    if (wlanByMac.TryGetValue(mac.ToUpperInvariant(), out hit)) wd = hit;
                 }
+                string link = null, band = null, speed = null, desc = null;
+                if (wd != null)
+                {
+                    link = "WLAN";
+                    band = WlanVal(wd, "_Band");
+                    speed = WlanVal(wd, "NewX_AVM-DE_Speed", "Speed");
+                    desc = WlanSummary(wd);
+                }
+                else
+                {
+                    bool maybeWlan = string.IsNullOrEmpty(iftype) ||
+                                     iftype.IndexOf("WLAN", StringComparison.OrdinalIgnoreCase) >= 0;
+                    if (maybeWlan)
+                    {
+                        int inst;
+                        speed = WlanSpeedOf(box, sidAuth, basic, ip, mac, out inst);
+                        if (speed != null)
+                        {
+                            link = "WLAN";
+                            band = inst == 1 ? "2,4 GHz" : inst == 2 ? "5 GHz" : "";
+                        }
+                    }
+                }
+                string line = (active == "1" ? Lang.T("aktiv", "active") : Lang.T("inaktiv", "inactive")) +
+                    " · " + (ip ?? "-") + " · " + (mac ?? "-") + " · " + (link ?? iftype ?? "");
+                if (!string.IsNullOrEmpty(speed)) line += " · " + speed;
+                if (!string.IsNullOrEmpty(band)) line += " · band=" + band;
+                if (!string.IsNullOrEmpty(desc)) line += " · desc=" + desc.Replace(" · ", ", ");
                 devices.Add(new string[] { "GERAETELISTE", name, line });
             }
             devices.Sort(delegate(string[] a, string[] b) { return string.Compare(a[2], b[2], StringComparison.OrdinalIgnoreCase); });
@@ -7516,8 +7718,15 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             if (speed.Length > 0 && speed.IndexOf("Mbit", StringComparison.OrdinalIgnoreCase) < 0)
                 speed += " Mbit/s";
             if (speed.Length == 0) speed = "-";
+            string band = "-", desc = "-";
+            for (int i = 5; i < parts.Length; i++)
+            {
+                string p = parts[i] ?? "";
+                if (p.StartsWith("band=")) band = p.Substring(5);
+                else if (p.StartsWith("desc=")) desc = p.Substring(5);
+            }
             return new string[] { r[1] + (active.Length > 0 ? " (" + active + ")" : ""),
-                ip ?? "-", mac, profil, wan, link, speed };
+                ip ?? "-", mac, profil, wan, link, band, speed, desc };
         }
 
         private void FillTr064View()
@@ -7540,7 +7749,7 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                     if (term.Length > 0 && string.Join(" ", v).IndexOf(term, StringComparison.OrdinalIgnoreCase) < 0) continue;
                     deviceRows.Add(v);
                 }
-                if (tr064SortCol >= 0 && tr064SortCol < 7 && deviceRows.Count > 1)
+                if (tr064SortCol >= 0 && tr064SortCol < dgTr064Devices.Columns.Count && deviceRows.Count > 1)
                 {
                     int col = tr064SortCol;
                     bool desc = tr064SortDir == SortOrder.Descending;
