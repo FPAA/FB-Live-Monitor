@@ -2377,6 +2377,8 @@ namespace FbMonitorNative
         public int SplitDistance { get { return profileSplit != null ? profileSplit.SplitterDistance : 340; } }
         private TextBox pfSearch;
         private Button pfExport;
+        private Label exportPathLabel;
+        private readonly ToolTip exportTip = new ToolTip();
         private List<string[]> lastProfileRows = new List<string[]>();
         private string lastProtoKey;
         private DarkScrollBar gridBar;
@@ -2550,7 +2552,7 @@ namespace FbMonitorNative
                 copyItem.Text = Lang.T("IP kopieren", "Copy IP");
             });
             timeline.Dock = DockStyle.Top;
-            timeline.Height = 110;
+            timeline.Height = 60;
             grid.CellPainting += delegate(object sender, DataGridViewCellPaintingEventArgs e)
             {
                 if (e.ColumnIndex != 7 || e.RowIndex < 0) return;
@@ -2582,7 +2584,16 @@ namespace FbMonitorNative
             pfExport.Click += delegate
             {
                 List<string[]> rows = FilteredProfileRows();
-                owner.ExportProfileConnections(Ip, rows);
+                string path = owner.ExportProfileConnections(Ip, rows);
+                exportPathLabel.Text = (path != null ? Lang.T("Export gespeichert: ", "Export saved: ") + path :
+                    Lang.T("Export fehlgeschlagen", "Export failed"));
+                if (path != null) exportTip.SetToolTip(exportPathLabel, path);
+            };
+            exportPathLabel = new Label
+            {
+                Text = "", Dock = DockStyle.Top, Height = 20, BackColor = Theme.Bg,
+                ForeColor = Theme.Muted, Font = new Font("Segoe UI", 8.5f),
+                AutoEllipsis = true, AutoSize = false, Padding = new Padding(8, 2, 0, 0)
             };
             pfTools.Controls.Add(pfLab);
             pfTools.Controls.Add(pfSearch);
@@ -2617,13 +2628,17 @@ namespace FbMonitorNative
             Panel gridPanel = new Panel { Dock = DockStyle.Fill };
             gridPanel.Controls.Add(grid);
             gridPanel.Controls.Add(gridBar);
+            // Kompakte Werkzeugleiste direkt unter den Geraetedetails
+            Panel pfLower = new Panel { Dock = DockStyle.Top, Height = 184 };
+            pfLower.Controls.Add(zielLabel);
+            pfLower.Controls.Add(sub);
+            pfLower.Controls.Add(protoRow);
+            pfLower.Controls.Add(timeline);
+            pfLower.Controls.Add(exportPathLabel);
+            pfLower.Controls.Add(pfTools);
             Panel topPanel = new Panel { Dock = DockStyle.Fill };
             topPanel.Controls.Add(facts);
-            topPanel.Controls.Add(timeline);
-            topPanel.Controls.Add(zielLabel);
-            topPanel.Controls.Add(protoRow);
-            topPanel.Controls.Add(pfTools);
-            topPanel.Controls.Add(sub);
+            topPanel.Controls.Add(pfLower);
             profileSplit = new SplitContainer
             {
                 Dock = DockStyle.Fill,
@@ -2771,6 +2786,8 @@ namespace FbMonitorNative
             ForeColor = Theme.TextColor;
             facts.BackColor = Theme.Input;
             facts.ForeColor = Theme.TextColor;
+            exportPathLabel.BackColor = Theme.Bg;
+            exportPathLabel.ForeColor = Theme.Muted;
             grid.BackgroundColor = Theme.Card;
             grid.GridColor = Theme.Grid;
             grid.ForeColor = Theme.TextColor;
@@ -4391,7 +4408,7 @@ namespace FbMonitorNative
         }
 
         // Verbindungsziele aus dem Geraeteprofil als HTML-Datei
-        public void ExportProfileConnections(string ip, List<string[]> rows)
+        public string ExportProfileConnections(string ip, List<string[]> rows)
         {
             try
             {
@@ -4432,8 +4449,13 @@ namespace FbMonitorNative
                 h.AppendLine("</table></body></html>");
                 File.WriteAllText(path, h.ToString(), Encoding.UTF8);
                 Status(Lang.T("HTML-Export gespeichert: ", "HTML export saved: ") + path);
+                return path;
             }
-            catch (Exception ex) { Status(Lang.T("Export fehlgeschlagen: ", "Export failed: ") + ex.Message); }
+            catch (Exception ex)
+            {
+                Status(Lang.T("Export fehlgeschlagen: ", "Export failed: ") + ex.Message);
+                return null;
+            }
         }
 
         private static string CutName(string s, int max)
