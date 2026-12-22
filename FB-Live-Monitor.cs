@@ -2373,6 +2373,8 @@ namespace FbMonitorNative
         private Label head, sub;
         private Label zielLabel;
         private FlowLayoutPanel protoRow, pfTools;
+        private SplitContainer profileSplit;
+        public int SplitDistance { get { return profileSplit != null ? profileSplit.SplitterDistance : 340; } }
         private TextBox pfSearch;
         private Button pfExport;
         private List<string[]> lastProfileRows = new List<string[]>();
@@ -2429,7 +2431,7 @@ namespace FbMonitorNative
             };
             facts = new TextBox
             {
-                Multiline = true, ReadOnly = true, Dock = DockStyle.Top, Height = 210,
+                Multiline = true, ReadOnly = true, Dock = DockStyle.Fill,
                 ScrollBars = ScrollBars.Vertical, BackColor = Theme.Input, ForeColor = Theme.TextColor,
                 Font = new Font("Consolas", 10.5f), BorderStyle = BorderStyle.None, WordWrap = false
             };
@@ -2475,7 +2477,9 @@ namespace FbMonitorNative
             grid.Columns.Add("Zuletzt", Lang.T("Zuletzt", "Last"));
             grid.Columns.Add("HatName", "HatName");
             grid.Columns[9].Visible = false;
-            int[] widths = { 0, 125, 85, 75, 90, 95, 80, 70, 70 };
+            int[] widths = { 0, 150, 150, 110, 100, 100, 85, 75, 155 };
+            grid.AllowUserToResizeColumns = true;
+            grid.AllowUserToResizeRows = false;
             for (int i = 1; i <= 8; i++)
             {
                 grid.Columns[i].AutoSizeMode = DataGridViewAutoSizeColumnMode.None;
@@ -2613,13 +2617,26 @@ namespace FbMonitorNative
             Panel gridPanel = new Panel { Dock = DockStyle.Fill };
             gridPanel.Controls.Add(grid);
             gridPanel.Controls.Add(gridBar);
-            Controls.Add(gridPanel);
-            Controls.Add(sub);
-            Controls.Add(pfTools);
-            Controls.Add(protoRow);
-            Controls.Add(zielLabel);
-            Controls.Add(timeline);
-            Controls.Add(facts);
+            Panel topPanel = new Panel { Dock = DockStyle.Fill };
+            topPanel.Controls.Add(facts);
+            topPanel.Controls.Add(timeline);
+            topPanel.Controls.Add(zielLabel);
+            topPanel.Controls.Add(protoRow);
+            topPanel.Controls.Add(pfTools);
+            topPanel.Controls.Add(sub);
+            profileSplit = new SplitContainer
+            {
+                Dock = DockStyle.Fill,
+                BackColor = Theme.Card,
+                Orientation = Orientation.Horizontal,
+                SplitterDistance = Math.Max(120, Math.Min(owner.ProfileSplit, 700)),
+                Panel1MinSize = 120,
+                Panel2MinSize = 120
+            };
+            profileSplit.Panel1.Controls.Add(topPanel);
+            profileSplit.Panel2.Controls.Add(gridPanel);
+            profileSplit.SplitterMoved += delegate { owner.QueueLayoutSave(); };
+            Controls.Add(profileSplit);
             Controls.Add(head);
             tick = new System.Windows.Forms.Timer { Interval = 1000 };
             tick.Tick += delegate { RefreshData(); };
@@ -2886,7 +2903,7 @@ namespace FbMonitorNative
         private int savedTr064Height = 190;
         private int tr064SortCol = -1;
         private SortOrder tr064SortDir = SortOrder.Ascending;
-        private System.Windows.Forms.Timer tr064SaveTimer;
+        private System.Windows.Forms.Timer layoutSaveTimer;
         private readonly List<string[]> tr064Rows = new List<string[]>();
         private readonly Dictionary<string, string> wlanCache = new Dictionary<string, string>();
         private DateTime lastWlanFetch = DateTime.MinValue;
@@ -2914,8 +2931,10 @@ namespace FbMonitorNative
         private DateTime lastDnsTry = DateTime.MinValue;
         private Rectangle savedBounds = Rectangle.Empty;
         private Rectangle savedProfileBounds = Rectangle.Empty;
+        private int savedProfileSplit = 340;
         private bool savedMaximized = true;
         public Rectangle ProfileBounds { get { return savedProfileBounds; } }
+        public int ProfileSplit { get { return savedProfileSplit; } }
         public void SaveProfileBounds(Rectangle r) { savedProfileBounds = r; SaveSettings(); }
         private string savedBox = "http://fritzbox.local";
         private string savedIface = "";
@@ -3095,6 +3114,7 @@ namespace FbMonitorNative
                         if (p.Length == 4 && int.TryParse(p[0], out x) && int.TryParse(p[1], out y) &&
                             int.TryParse(p[2], out w) && int.TryParse(p[3], out h)) savedAnalyseBounds = new Rectangle(x, y, w, h);
                     }
+                    else if (k == "profilesplit") { int h; if (int.TryParse(v, out h)) savedProfileSplit = h; }
                     else if (k == "tr064height") { int h; if (int.TryParse(v, out h)) savedTr064Height = h; }
                     else if (k == "tr064cols")
                         savedTr064Widths = v.Split('|').Select(x => { int w; return int.TryParse(x, out w) ? w : 0; }).ToArray();
@@ -3145,6 +3165,8 @@ namespace FbMonitorNative
                                 savedProfileBounds.Width + ";" + savedProfileBounds.Height,
                     "analyse=" + savedAnalyseBounds.X + ";" + savedAnalyseBounds.Y + ";" +
                                 savedAnalyseBounds.Width + ";" + savedAnalyseBounds.Height,
+                    "profilesplit=" + Math.Max(120,
+                        profileForm != null && !profileForm.IsDisposed ? profileForm.SplitDistance : savedProfileSplit),
                     "tr064height=" + Math.Max(100,
                         tr064Split != null ? tr064Split.SplitterDistance : savedTr064Height),
                     "tr064cols=" + (dgTr064Devices != null
@@ -3168,14 +3190,14 @@ namespace FbMonitorNative
         }
 
         // Layout der Geraetetabelle gebuendelt speichern (nicht bei jedem Mauspixel)
-        private void QueueTr064LayoutSave()
+        public void QueueLayoutSave()
         {
-            if (tr064SaveTimer == null)
+            if (layoutSaveTimer == null)
             {
-                tr064SaveTimer = new System.Windows.Forms.Timer { Interval = 600 };
-                tr064SaveTimer.Tick += delegate { tr064SaveTimer.Stop(); SaveSettings(); };
+                layoutSaveTimer = new System.Windows.Forms.Timer { Interval = 600 };
+                layoutSaveTimer.Tick += delegate { layoutSaveTimer.Stop(); SaveSettings(); };
             }
-            tr064SaveTimer.Start();
+            layoutSaveTimer.Start();
         }
 
         // Geraetedaten: eine Datei statt drei - [Names], [Macs], [Known]
@@ -3936,7 +3958,7 @@ namespace FbMonitorNative
                     ? savedTr064Widths[i] : defWidths[i];
                 dgTr064Devices.Columns[i].SortMode = DataGridViewColumnSortMode.Programmatic;
             }
-            dgTr064Devices.ColumnWidthChanged += delegate { QueueTr064LayoutSave(); };
+            dgTr064Devices.ColumnWidthChanged += delegate { QueueLayoutSave(); };
             dgTr064Devices.ColumnHeaderMouseClick += delegate(object s, DataGridViewCellMouseEventArgs e)
             {
                 if (e.Button != MouseButtons.Left || e.ColumnIndex < 0) return;
@@ -3948,7 +3970,7 @@ namespace FbMonitorNative
                     tr064SortDir = SortOrder.Ascending;
                 }
                 FillTr064View();
-                QueueTr064LayoutSave();
+                QueueLayoutSave();
             };
 
             SplitContainer split = new SplitContainer
@@ -3963,7 +3985,7 @@ namespace FbMonitorNative
             tr064Split = split;
             split.Panel1.Controls.Add(dgTr064Devices);
             split.Panel2.Controls.Add(tr064View);
-            split.SplitterMoved += delegate { QueueTr064LayoutSave(); };
+            split.SplitterMoved += delegate { QueueLayoutSave(); };
 
             Panel tpanel = new Panel { Dock = DockStyle.Fill };
             tpanel.Controls.Add(split);
@@ -6244,7 +6266,7 @@ Unter dem Verbindungs-Fenster stehen der Protokoll-Balken, die Prozent-Verteilun
 UNTEN LINKS
 Pro Gerät = jedes Gerät mit Hersteller und Paketanzahl. Spaltenbreiten können mit der Maus angepasst werden; der System-Hinweis steht im Geräteprofil. «Zufalls-MAC» kennzeichnet Geräte im Privatsphäre-Modus. Doppelklick öffnet das Geräteprofil. Log = Ereignisse und Fehler.
 GERÄTEPROFIL (Doppelklick auf ein Gerät in Verbindungen oder Pro Gerät)
-Zeigt live: Name, IP, MAC, Hersteller, vermutetes System, Status (aktiv/Leerlauf/inaktiv), erster und letzter Kontakt, Pakete, Volumen, aktuelle Rate, Inhalte-Kategorien, erkannte Dienste (mDNS/SSDP) und genutzte DNS-Server. Zusätzlich: HTTP-User-Agent und Statuscodes, HTTP-Server-Header von Geräten im Netz, TCP-Kennzahlen (SYN/SYN-ACK/RST/SYN erneut/ohne Antwort), TLS-JA3-Fingerprint mit TLS-Version/ALPN/GREASE, DHCP-Lease mit Router/DNS/Domäne/Client-ID sowie Broadcast-/Multicast-Last (auch mDNS/SSDP-Pakete). Darunter stehen alle Ziele (nicht nur die größten) mit aufgelöstem Namen bzw. Domain, Ziel-IP, Kategorie, Protokoll, Upload, Download, Paketanzahl, Land (Flagge) und letztem Kontakt — sortierbar und per Spaltenzug breitenverstellbar. über der Zieltabelle zeigt ein kleines Chart den Aktivitätsverlauf des Geräts (2-Sekunden-Fenster); darunter stehen die Verbindungsziele mit Anzahl und Protokollfarben wie im Hauptfenster. Rechtsklick auf ein Ziel öffnet ein Menü: die IP im Standardbrowser suchen (Standard: DuckDuckGo, Suchdienst in der INI unter [Search] einstellbar), `http://IP` öffnen oder die IP kopieren. Fensterposition und -größe werden gespeichert; das Profil folgt dem hellen/dunklen Design.
+Zeigt live: Name, IP, MAC, Hersteller, vermutetes System, Status (aktiv/Leerlauf/inaktiv), erster und letzter Kontakt, Pakete, Volumen, aktuelle Rate, Inhalte-Kategorien, erkannte Dienste (mDNS/SSDP) und genutzte DNS-Server. Zusätzlich: HTTP-User-Agent und Statuscodes, HTTP-Server-Header von Geräten im Netz, TCP-Kennzahlen (SYN/SYN-ACK/RST/SYN erneut/ohne Antwort), TLS-JA3-Fingerprint mit TLS-Version/ALPN/GREASE, DHCP-Lease mit Router/DNS/Domäne/Client-ID sowie Broadcast-/Multicast-Last (auch mDNS/SSDP-Pakete). Darunter stehen alle Ziele (nicht nur die größten) mit aufgelöstem Namen bzw. Domain, Ziel-IP, Kategorie, Protokoll, Upload, Download, Paketanzahl, Land (Flagge) und letztem Kontakt mit vollem Datum — sortierbar und per Spaltenzug breitenverstellbar. über der Zieltabelle zeigt ein kleines Chart den Aktivitätsverlauf des Geräts (2-Sekunden-Fenster); darunter stehen die Verbindungsziele mit Anzahl und Protokollfarben wie im Hauptfenster, dazu Suche und HTML-Export. Der Trenner zwischen oberem Faktenbereich und Zieltabelle ist verschiebbar; seine Position wird gespeichert. Rechtsklick auf ein Ziel öffnet ein Menü: die IP im Standardbrowser suchen (Standard: DuckDuckGo, Suchdienst in der INI unter [Search] einstellbar), `http://IP` öffnen oder die IP kopieren. Fensterposition und -größe werden gespeichert; das Profil folgt dem hellen/dunklen Design.
 ZUSATZFENSTER (Buttons „Analysen“ und „FB“ unter Start/Info; Analysen auch per Klick auf eine Windows-Benachrichtigung): „Analysen“ zeigt Probleme und Payload, das maximierte „FB“-Fenster zeigt FB-Ereignisse, TR-064 und einen Mitschnitt-Button für den Browser. Position und Größe werden gespeichert; beide Zusatzfenster öffnen standardmäßig maximiert und folgen dem hellen/dunklen Design. Das Info-Fenster enthält unten einen anklickbaren Verweis auf https://github.com/FPAA/FB-Live-Monitor.
 Probleme = gesammelte Fehler und Warnungen (neueste zuerst), farblich nach Schwere. Rechtsklick auf eine Meldung zeigt Details (Gerät, Fakten, passende Verbindungen, Log-Auszug), filtert das Gerät, öffnet sein Profil, springt ins Log oder kopiert die Meldung. Der Probleme-Export speichert alle Meldungen als HTML-Datei im Rechner-Unterordner; Einträge werden nicht automatisch gelöscht, das Suchfeld filtert nach Text, Art oder Uhrzeit. Auch auffällige Pakete werden gemeldet: ICMP nicht erreichbar/Redirect/Zeitüberschreitung sowie DNS-Fehler (z. B. NXDOMAIN). DoH-/DoT-Hinweise zeigen, wenn ein Gerät verschlüsseltes DNS an einen externen Anbieter richtet — je Gerät und Ziel nur einmal. Ein MAC-Wechsel bei derselben IP (etwa durch Zufalls-MAC) wird ebenfalls als Hinweis gemeldet. Weitere Hinweise: Portscan (viele Ports in 10 Sekunden), SYN ohne SYN-ACK, RST ohne Verbindung, HTTP-5xx-Fehler und ein zweiter DHCP-Server im Netz. Ist oben 'Melden' aktiviert, erscheint jedes neue Problem und jedes neue Gerät zusätzlich als Windows-Benachrichtigung neben der Uhr — auch bei minimiertem Fenster; ein Klick auf die Meldung öffnet das Analysen-Fenster mit der Register Probleme.
 FB-Ereignisse = Meldungen aus dem Box-Log (Oberfläche #/log), gelesen über data.lua?page=log mit der bestehenden Sitzung, etwa einmal pro Minute aktualisiert — mit Suche und HTML-Export.
@@ -6362,7 +6384,7 @@ Below the connections are the protocol bar, the percentage distribution and the 
 BOTTOM LEFT
 Per device = each device with vendor and packet count. Column widths are adjustable; the system hint is in the device profile. «Random MAC» marks privacy mode. Double-click opens the device profile. Log = events and errors.
 DEVICE PROFILE (double-click a device in Connections or Per device)
-Shows live: name, IP, MAC, vendor, suspected system, status, first and last contact, packets, volume, current rate, content categories, detected services and DNS servers. Also HTTP user agent/status codes, HTTP server headers of devices in the network, TCP counters (SYN/SYN-ACK/RST/retries/no reply), TLS JA3 fingerprint with version/ALPN/GREASE, DHCP lease with router/DNS/domain/client ID and broadcast/multicast load. Below are ALL destinations with resolved name/domain, IP, category, protocol, upload, download, packets, country (flag) and last contact - with search and HTML export. A small chart above the destination table shows the device activity over time (2-second intervals); below it the number of destinations and protocol colours as in the main window. Right-click a destination: search the IP in the default browser (DuckDuckGo by default, configurable under [Search] in the INI), open http://IP or copy the IP. Window position and size are saved; both extra windows open maximized by default and follow the light/dark theme.
+Shows live: name, IP, MAC, vendor, suspected system, status, first and last contact, packets, volume, current rate, content categories, detected services and DNS servers. Also HTTP user agent/status codes, HTTP server headers of devices in the network, TCP counters (SYN/SYN-ACK/RST/retries/no reply), TLS JA3 fingerprint with version/ALPN/GREASE, DHCP lease with router/DNS/domain/client ID and broadcast/multicast load. Below are ALL destinations with resolved name/domain, IP, category, protocol, upload, download, packets, country (flag) and last contact (full date/time) - with search, HTML export and individually resizable column widths. The divider between the upper facts area and the destination table is draggable and its position is saved. A small chart above the destination table shows the device activity over time (2-second intervals); below it the number of destinations and protocol colours as in the main window. Right-click a destination: search the IP in the default browser (DuckDuckGo by default, configurable under [Search] in the INI), open http://IP or copy the IP. Window position and size are saved; both extra windows open maximized by default and follow the light/dark theme.
 EXTRA WINDOWS (buttons 'Analysis' and 'FB' below Start/Info; Analysis also via clicking a Windows notification): 'Analysis' shows Issues and Payload, the maximized 'FB' window shows box events, TR-064 and a capture button that opens the browser. Position and size are saved; both windows follow the light/dark theme. The Info window has a clickable link to https://github.com/FPAA/FB-Live-Monitor at the bottom.
 Issues = collected errors and warnings (newest first), coloured by severity. Right-click an issue shows details (device, facts, related connections, log excerpt), filters the device, opens its profile, jumps to the log or copies the message. The issues export saves all messages as an HTML file in the computer subfolder; entries are never deleted automatically, the search box filters by text, type or time. Unusual packets are reported too: ICMP unreachable/redirect/time exceeded and DNS errors (e.g. NXDOMAIN). DoH/DoT hints show encrypted DNS at an external provider - once per device and target. MAC changes on the same IP, port scans (many ports in 10 seconds), SYN without SYN-ACK, RST without connection, HTTP 5xx errors and a second DHCP server are reported as well. With 'Notify' enabled in the header, every new issue and every new device also appears as a Windows notification near the clock - even when minimized; clicking the message opens the analysis window on the Issues tab.
 Box events = messages from the box log (UI #/log), read via data.lua?page=log with the existing session and refreshed about once a minute - with search and HTML export.
