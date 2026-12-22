@@ -6692,6 +6692,75 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             return res;
         }
 
+        private static string StripNew(string k)
+        {
+            return k.StartsWith("New", StringComparison.Ordinal) ? k.Substring(3) : k;
+        }
+
+        // Box-URL auf private IPv4 normalisieren (fritzbox.local loest der HTTP-Client nicht immer auf)
+        private static string NormBoxUrl(string box, string path)
+        {
+            string url = path.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                         path.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                ? path : box.TrimEnd('/') + (path.StartsWith("/") ? "" : "/") + path;
+            try
+            {
+                Uri u = new Uri(url);
+                IPAddress ip;
+                if (!IPAddress.TryParse(u.Host, out ip))
+                {
+                    IPAddress v4 = Dns.GetHostAddresses(u.Host).FirstOrDefault(a =>
+                        a.AddressFamily == AddressFamily.InterNetwork && Tools.IsPrivate(a.ToString()));
+                    if (v4 != null) url = u.Scheme + "://" + v4 + u.PathAndQuery;
+                }
+            }
+            catch { }
+            return url;
+        }
+
+        // Feld aus der HostListe der Box, auch mit X_AVM-DE_-Praefix
+        private static string HostVal(Dictionary<string, string> f, params string[] keys)
+        {
+            if (f == null) return null;
+            foreach (string k in keys)
+                foreach (KeyValuePair<string, string> kv in f)
+                    if (kv.Key.Equals(k, StringComparison.OrdinalIgnoreCase) ||
+                        kv.Key.EndsWith("_" + k, StringComparison.OrdinalIgnoreCase) ||
+                        kv.Key.EndsWith(k, StringComparison.OrdinalIgnoreCase))
+                        return kv.Value;
+            return null;
+        }
+
+        private static string HostSummary(Dictionary<string, string> f)
+        {
+            if (f == null) return "";
+            List<string> p = new List<string>();
+            string v = HostVal(f, "WLANStandard", "Standard");
+            if (v != null) p.Add(v.IndexOf("ax", StringComparison.OrdinalIgnoreCase) >= 0 ? "Wi-Fi 6" : v);
+            v = HostVal(f, "ChannelWidth");
+            if (v != null) p.Add(v + (v.IndexOf("MHz", StringComparison.OrdinalIgnoreCase) >= 0 ? "" : " MHz"));
+            v = HostVal(f, "SignalStrength");
+            if (v != null) p.Add(Lang.T("Signal", "Signal") + " " + v + "%");
+            return string.Join(" · ", p.ToArray());
+        }
+
+        private static List<KeyValuePair<string, Dictionary<string, string>>> ParseHostList(string xml)
+        {
+            List<KeyValuePair<string, Dictionary<string, string>>> res =
+                new List<KeyValuePair<string, Dictionary<string, string>>>();
+            if (string.IsNullOrEmpty(xml)) return res;
+            foreach (Match hm in Regex.Matches(xml, @"(?is)<host>(.*?)</host>"))
+            {
+                Dictionary<string, string> f = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (Match m in Regex.Matches(hm.Groups[1].Value, @"<([A-Za-z0-9_-]+)>([^<]+)</\1>"))
+                    if (!f.ContainsKey(m.Groups[1].Value)) f[m.Groups[1].Value] = m.Groups[2].Value.Trim();
+                if (f.Count == 0) continue;
+                res.Add(new KeyValuePair<string, Dictionary<string, string>>(
+                    HostVal(f, "IPAddress") ?? HostVal(f, "MACAddress") ?? "?", f));
+            }
+            return res;
+        }
+
         private static string WlanVal(Dictionary<string, string> d, params string[] keys)
         {
             if (d == null) return null;
@@ -6832,6 +6901,33 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                     rows.Add(new string[] { "WLAN" + wi, aip ?? amac ?? ("Index " + k), ws.ToString() });
                 }
             }
+            // HostListe der Box (X_AVM-DE_GetHostListPath): Quelle der FB-Oberflaeche,
+            // enthaelt auch inaktive Geraete und WLAN-Details (Band, Datenrate, Standard)
+            Dictionary<string, Dictionary<string, string>> hostByIp =
+                new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, Dictionary<string, string>> hostByMac =
+                new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, string> hl = SoapAll(box, sidAuth, basic, "X_AVM-DE_GetHostListPath", null,
+                "urn:dslforum-org:service:Hosts:1", "hosts", false);
+            string hlPath;
+            if (hl.TryGetValue("NewX_AVM-DE_HostListPath", out hlPath) && !string.IsNullOrEmpty(hlPath))
+            {
+                try
+                {
+                    string xml = GetText(NormBoxUrl(box, hlPath), sid, 6000);
+                    foreach (KeyValuePair<string, Dictionary<string, string>> entry in ParseHostList(xml))
+                    {
+                        Dictionary<string, string> f = entry.Value;
+                        string hip = HostVal(f, "IPAddress");
+                        string hmac = HostVal(f, "MACAddress");
+                        if (!string.IsNullOrEmpty(hip)) hostByIp[hip] = f;
+                        if (!string.IsNullOrEmpty(hmac)) hostByMac[hmac.ToUpperInvariant()] = f;
+                        rows.Add(new string[] { "HostListe", entry.Key, string.Join(" · ",
+                            f.Select(kv => StripNew(kv.Key) + "=" + kv.Value).ToArray()) });
+                    }
+                }
+                catch { }
+            }
             // Geräteliste der Box (Hosts:1) - aktiv zuerst
             List<string[]> devices = new List<string[]>();
             List<string> deviceIps = new List<string>();
@@ -6882,12 +6978,50 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                         }
                     }
                 }
+                // HostListe der Box als zusaetzliche Datenbasis
+                Dictionary<string, string> hx = null;
+                if (!string.IsNullOrEmpty(ip) && hostByIp.ContainsKey(ip)) hx = hostByIp[ip];
+                else if (!string.IsNullOrEmpty(mac))
+                {
+                    Dictionary<string, string> hit;
+                    if (hostByMac.TryGetValue(mac.ToUpperInvariant(), out hit)) hx = hit;
+                }
+                if (hx != null)
+                {
+                    if (string.IsNullOrEmpty(iftype)) iftype = HostVal(hx, "InterfaceType");
+                    if (string.IsNullOrEmpty(band)) band = HostVal(hx, "FrequencyBand", "Band");
+                    if (string.IsNullOrEmpty(speed))
+                        speed = HostVal(hx, "DatarateDown", "Speed", "Datarate", "MaxSpeed");
+                    if (string.IsNullOrEmpty(desc)) desc = HostSummary(hx);
+                    if (link == null && (band != null || speed != null || desc != null) &&
+                        (iftype ?? "").IndexOf("WLAN", StringComparison.OrdinalIgnoreCase) >= 0) link = "WLAN";
+                }
                 string line = (active == "1" ? Lang.T("aktiv", "active") : Lang.T("inaktiv", "inactive")) +
                     " · " + (ip ?? "-") + " · " + (mac ?? "-") + " · " + (link ?? iftype ?? "");
                 if (!string.IsNullOrEmpty(speed)) line += " · " + speed;
                 if (!string.IsNullOrEmpty(band)) line += " · band=" + band;
                 if (!string.IsNullOrEmpty(desc)) line += " · desc=" + desc.Replace(" · ", ", ");
                 devices.Add(new string[] { "GERAETELISTE", name, line });
+            }
+            // Geraete, die nur in der HostListe stehen (z. B. inaktive Clients)
+            foreach (KeyValuePair<string, Dictionary<string, string>> kv in hostByIp)
+            {
+                if (deviceIps.Contains(kv.Key)) continue;
+                Dictionary<string, string> f = kv.Value;
+                string hname = HostVal(f, "HostName") ?? kv.Key;
+                string hmac = HostVal(f, "MACAddress") ?? "-";
+                string hact = HostVal(f, "Active") == "1" ? Lang.T("aktiv", "active") : Lang.T("inaktiv", "inactive");
+                string hitft = HostVal(f, "InterfaceType") ?? "";
+                string hband = HostVal(f, "FrequencyBand", "Band");
+                string hspeed = HostVal(f, "DatarateDown", "Speed", "Datarate", "MaxSpeed");
+                string hdesc = HostSummary(f);
+                string hlink = hitft.IndexOf("WLAN", StringComparison.OrdinalIgnoreCase) >= 0 ?
+                    "WLAN" : (hband != null || hspeed != null || hdesc != null ? "WLAN" : hitft);
+                string hline = hact + " · " + kv.Key + " · " + hmac + " · " + (hlink ?? "");
+                if (!string.IsNullOrEmpty(hspeed)) hline += " · " + hspeed;
+                if (!string.IsNullOrEmpty(hband)) hline += " · band=" + hband;
+                if (!string.IsNullOrEmpty(hdesc)) hline += " · desc=" + hdesc.Replace(" · ", ", ");
+                devices.Add(new string[] { "GERAETELISTE", hname, hline });
             }
             devices.Sort(delegate(string[] a, string[] b) { return string.Compare(a[2], b[2], StringComparison.OrdinalIgnoreCase); });
             // Kindersicherung / Sperren (X_AVM-DE_HostFilter:1)
@@ -7712,7 +7846,8 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             string active = parts.Length > 0 ? parts[0] : "";
             string link = parts.Length > 3 ? parts[3] ?? "" : "";
             if (link.IndexOf("WLAN", StringComparison.OrdinalIgnoreCase) >= 0) link = "WLAN";
-            else if (link.IndexOf("LAN", StringComparison.OrdinalIgnoreCase) >= 0) link = "LAN";
+            else if (link.IndexOf("Ethernet", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     link.IndexOf("LAN", StringComparison.OrdinalIgnoreCase) >= 0) link = "LAN";
             else if (link.Length == 0) link = "-";
             string speed = parts.Length > 4 ? (parts[4] ?? "").Trim() : "";
             if (speed.Length > 0 && speed.IndexOf("Mbit", StringComparison.OrdinalIgnoreCase) < 0)
