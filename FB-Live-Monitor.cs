@@ -2949,6 +2949,7 @@ namespace FbMonitorNative
         private Rectangle savedBounds = Rectangle.Empty;
         private Rectangle savedProfileBounds = Rectangle.Empty;
         private int savedProfileSplit = 340;
+        private volatile bool tr064Loading;
         private bool savedMaximized = true;
         public Rectangle ProfileBounds { get { return savedProfileBounds; } }
         public int ProfileSplit { get { return savedProfileSplit; } }
@@ -5494,9 +5495,11 @@ namespace FbMonitorNative
             string user = txtUser.Text.Trim();
             string pw = txtPw.Text;   // nur im Speicher, nie loggen
             box = BoxBaseUrl(box);
+            tr064Loading = true;
             if (tr064View != null)
                 tr064View.Text = Lang.T("Bitte warten – TR-064-Daten werden von der Box gelesen …",
                                         "Please wait – reading TR-064 data from the box …");
+            if (dgTr064Devices != null) { dgTr064Devices.Rows.Clear(); dgTr064Devices.Refresh(); }
             // Anmeldung und Box-Abfragen laufen im Hintergrund, damit das Fenster
             // nicht einfriert (bei maximiertem Fenster sonst kurz „klein")
             Thread login = new Thread(new ThreadStart(delegate
@@ -5512,7 +5515,7 @@ namespace FbMonitorNative
                     LoadBoxEvents(box, sid);
                     Thread trit = new Thread(new ThreadStart(delegate
                     {
-                        try { LoadTr064Info(box, sid, user, pw); } catch { }
+                        try { LoadTr064Info(box, sid, user, pw); } catch { tr064Loading = false; }
                     }));
                     trit.IsBackground = true; trit.Start();
                     BeginInvoke(new Action(delegate { StartCaptureReady(box, sid, ifaces, boxIp); }));
@@ -7220,6 +7223,7 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             string hc;
             int hostCount = 0;
             if (hn.TryGetValue("NewHostNumberOfEntries", out hc)) int.TryParse(hc, out hostCount);
+            int wlanLookups = 0;
             for (int i = 0; i < hostCount && i < 200; i++)
             {
                 Dictionary<string, string> dev = SoapAll(box, sidAuth, basic, "GetGenericHostEntry",
@@ -7300,8 +7304,9 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                     if (speed == null) speed = WlanVal(wd, "NewX_AVM-DE_Speed", "Speed");
                     if (desc == null) desc = WlanSummary(wd);
                 }
-                else if (IsWlanLike(iftype) && (speed == null || band == null))
+                else if (active == "1" && wlanLookups < 25 && IsWlanLike(iftype) && (speed == null || band == null))
                 {
+                    wlanLookups++;
                     string fk = (ip ?? "") + "|" + (mac ?? "");
                     DateTime until;
                     bool skip = wlanFailUntil.TryGetValue(fk, out until) && DateTime.Now < until;
@@ -7380,25 +7385,34 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                     (wan == "1" ? Lang.T("WAN erlaubt", "WAN allowed") : Lang.T("WAN gesperrt", "WAN blocked")) +
                     " · " + Lang.T("Profil", "Profile") + " " + pname + " · " + ipx });
             }
+            // Phase 1: Geraeteliste sofort anzeigen, Schalter erst danach laden
+            PublishTr064(new List<string[]>(rows), restrictions, devices, false);
             // Alle lesbaren Schalter/Statuswerte der Box (Sicherheit, Fernzugriff, WLAN, WAN, ...)
             ReadTr064Switches(box, sidAuth, basic, rows);
+            // Phase 2: vollstaendige Daten inkl. Schalter
+            PublishTr064(rows, restrictions, devices, true);
+        }
+
+        private void PublishTr064(List<string[]> rows, List<string[]> restrictions, List<string[]> devices, bool done)
+        {
             try
             {
                 BeginInvoke(new Action(delegate
-            {
-                tr064Rows.Clear();
-                tr064Rows.AddRange(rows);
-                tr064Rows.AddRange(restrictions);
-                tr064Rows.AddRange(devices);
-                if (!string.IsNullOrEmpty(boxUptimeValue))
-                    tr064Rows.Add(new string[] { "Box", Lang.T("Gesamtlaufzeit", "Total uptime"), boxUptimeValue });
-                if (!string.IsNullOrEmpty(publicIp))
-                    tr064Rows.Add(new string[] { "Box", Lang.T("WAN-IP", "WAN IP"), publicIp });
-                if (boxOnlineSince != DateTime.MinValue)
-                    tr064Rows.Add(new string[] { "Box", Lang.T("Online seit", "Online since"),
-                        boxOnlineSince.ToString("dd.MM.yyyy HH:mm", De) });
-                FillTr064View();
-            }));
+                {
+                    tr064Rows.Clear();
+                    tr064Rows.AddRange(rows);
+                    tr064Rows.AddRange(restrictions);
+                    tr064Rows.AddRange(devices);
+                    if (!string.IsNullOrEmpty(boxUptimeValue))
+                        tr064Rows.Add(new string[] { "Box", Lang.T("Gesamtlaufzeit", "Total uptime"), boxUptimeValue });
+                    if (!string.IsNullOrEmpty(publicIp))
+                        tr064Rows.Add(new string[] { "Box", Lang.T("WAN-IP", "WAN IP"), publicIp });
+                    if (boxOnlineSince != DateTime.MinValue)
+                        tr064Rows.Add(new string[] { "Box", Lang.T("Online seit", "Online since"),
+                            boxOnlineSince.ToString("dd.MM.yyyy HH:mm", De) });
+                    if (done) tr064Loading = false;
+                    FillTr064View();
+                }));
             }
             catch { }   // Fenster bereits geschlossen oder noch nicht bereit
         }
@@ -7534,7 +7548,7 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                 bt.Start();
                 Thread trit = new Thread(new ThreadStart(delegate
                 {
-                    try { LoadTr064Info(b, s, u, pw); } catch { }
+                    try { LoadTr064Info(b, s, u, pw); } catch { tr064Loading = false; }
                 }));
                 trit.IsBackground = true;
                 trit.Start();
@@ -8274,7 +8288,20 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                 if (outText.Length > 0) outText.AppendLine();
                 outText.Append(block.ToString().TrimEnd());
             }
-            if (outText.Length == 0 && (dgTr064Devices == null || dgTr064Devices.Rows.Count == 0))
+            if (tr064Loading && tr064Rows.Count == 0)
+            {
+                if (dgTr064Devices != null)
+                {
+                    dgTr064Devices.SuspendLayout();
+                    dgTr064Devices.Rows.Clear();
+                    dgTr064Devices.Rows.Add(Lang.T("Bitte warten – Geräteliste wird gelesen …",
+                                                   "Please wait – reading device list …"), "-", "-", "-", "-", "-", "-", "-", "-");
+                    dgTr064Devices.ResumeLayout();
+                }
+                outText.Append(Lang.T("Bitte warten – TR-064-Daten werden von der Box gelesen …",
+                                      "Please wait – reading TR-064 data from the box …"));
+            }
+            else if (outText.Length == 0 && (dgTr064Devices == null || dgTr064Devices.Rows.Count == 0))
                 outText.Append(Lang.T(term.Length > 0 ? "Keine passenden TR-064-Werte" : "Keine TR-064-Werte gelesen - nach dem Verbinden verfügbar",
                                       term.Length > 0 ? "No matching TR-064 values" : "No TR-064 values read - available after connecting"));
             if (tr064View.Text != outText.ToString()) tr064View.Text = outText.ToString();
