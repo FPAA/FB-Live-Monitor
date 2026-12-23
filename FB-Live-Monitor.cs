@@ -29,9 +29,9 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("FB Live-Monitor")]
 [assembly: AssemblyProduct("FB Monitor")]
 [assembly: AssemblyDescription("Nativer Live-Monitor fuer den FB-Paketmitschnitt")]
-[assembly: AssemblyVersion("1.3.0.0")]
-[assembly: AssemblyFileVersion("1.3.0.0")]
-[assembly: AssemblyInformationalVersion("1.3")]
+[assembly: AssemblyVersion("1.3.3.0")]
+[assembly: AssemblyFileVersion("1.3.3.0")]
+[assembly: AssemblyInformationalVersion("1.3.3")]
 
 namespace FbMonitorNative
 {
@@ -1321,6 +1321,7 @@ namespace FbMonitorNative
         {
             root.BackColor = Bg;
             root.ForeColor = TextColor;
+            ApplyOne(root);
             foreach (Control c in All(root)) ApplyOne(c);
         }
 
@@ -1365,6 +1366,15 @@ namespace FbMonitorNative
             {
                 yield return child;
                 foreach (Control sub in All(child)) yield return sub;
+                // SplitContainer-Panels sind nicht immer in Controls enthalten
+                SplitContainer sc = child as SplitContainer;
+                if (sc != null)
+                {
+                    yield return sc.Panel1;
+                    foreach (Control sub in All(sc.Panel1)) yield return sub;
+                    yield return sc.Panel2;
+                    foreach (Control sub in All(sc.Panel2)) yield return sub;
+                }
             }
         }
 
@@ -2630,14 +2640,14 @@ namespace FbMonitorNative
             gridPanel.Controls.Add(grid);
             gridPanel.Controls.Add(gridBar);
             // Kompakte Werkzeugleiste direkt unter den Geraetedetails
-            Panel pfLower = new Panel { Dock = DockStyle.Top, Height = 184 };
+            Panel pfLower = new Panel { Dock = DockStyle.Top, Height = 184, BackColor = Theme.Bg };
             pfLower.Controls.Add(zielLabel);
             pfLower.Controls.Add(sub);
             pfLower.Controls.Add(protoRow);
             pfLower.Controls.Add(timeline);
             pfLower.Controls.Add(exportPathLabel);
             pfLower.Controls.Add(pfTools);
-            Panel topPanel = new Panel { Dock = DockStyle.Fill };
+            Panel topPanel = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg };
             topPanel.Controls.Add(facts);
             topPanel.Controls.Add(pfLower);
             profileSplit = new SplitContainer
@@ -2649,6 +2659,8 @@ namespace FbMonitorNative
                 Panel1MinSize = 120,
                 Panel2MinSize = 120
             };
+            profileSplit.Panel1.BackColor = Theme.Bg;
+            profileSplit.Panel2.BackColor = Theme.Bg;
             profileSplit.Panel1.Controls.Add(topPanel);
             profileSplit.Panel2.Controls.Add(gridPanel);
             profileSplit.SplitterMoved += delegate { owner.QueueLayoutSave(); };
@@ -2789,6 +2801,12 @@ namespace FbMonitorNative
             facts.ForeColor = Theme.TextColor;
             exportPathLabel.BackColor = Theme.Bg;
             exportPathLabel.ForeColor = Theme.Muted;
+            if (profileSplit != null)
+            {
+                profileSplit.BackColor = Theme.Card;
+                profileSplit.Panel1.BackColor = Theme.Bg;
+                profileSplit.Panel2.BackColor = Theme.Bg;
+            }
             grid.BackgroundColor = Theme.Card;
             grid.GridColor = Theme.Grid;
             grid.ForeColor = Theme.TextColor;
@@ -4008,11 +4026,13 @@ namespace FbMonitorNative
                 Panel2MinSize = 60
             };
             tr064Split = split;
+            split.Panel1.BackColor = Theme.Card;
+            split.Panel2.BackColor = Theme.Card;
             split.Panel1.Controls.Add(dgTr064Devices);
             split.Panel2.Controls.Add(tr064View);
             split.SplitterMoved += delegate { QueueLayoutSave(); };
 
-            Panel tpanel = new Panel { Dock = DockStyle.Fill };
+            Panel tpanel = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Card };
             tpanel.Controls.Add(split);
             FlowLayoutPanel ttools = new FlowLayoutPanel
             {
@@ -4283,6 +4303,16 @@ namespace FbMonitorNative
             if (statusLabel != null) statusLabel.ForeColor = Theme.Muted;
             if (dnsLabel != null) { dnsLabel.BackColor = Theme.Card; dnsLabel.ForeColor = Theme.Muted; }
             if (txtLog != null) txtLog.BackColor = Theme.Input;
+            if (tr064Split != null)
+            {
+                tr064Split.BackColor = Theme.Card;
+                tr064Split.Panel1.BackColor = Theme.Card;
+                tr064Split.Panel2.BackColor = Theme.Card;
+            }
+            if (tr064Tab != null)
+                foreach (Control c in tr064Tab.Controls)
+                    if (c is Panel) c.BackColor = Theme.Card;
+            if (dgTr064Devices != null) Theme.Apply(dgTr064Devices);
             if (profileForm != null && !profileForm.IsDisposed) profileForm.ApplyTheme();
             if (analyseForm != null && !analyseForm.IsDisposed)
             {
@@ -5711,8 +5741,7 @@ namespace FbMonitorNative
             state.LinkType = (int)linkType;
             Log("pcap-Stream: Link-Type " + linkType + (nano ? ", Nanosekunden" : ""));
             byte[] rh = new byte[16];
-            long packets = 0, sumIncl = 0, sumOrig = 0, lastLogPkts = 0;
-            long lastLogTicks = Environment.TickCount;
+            long packets = 0;
             while (!stopping)
             {
                 if (!Tools.ReadExactly(s, rh, 0, 16))
@@ -5738,16 +5767,6 @@ namespace FbMonitorNative
                     return true;
                 }
                 packets++;
-                sumIncl += incl; sumOrig += origLen;
-                long pdiff = Math.Max(1, packets - lastLogPkts);
-                double sec = Math.Max(0.001, (Environment.TickCount - lastLogTicks) / 1000.0);
-                if (pdiff >= 5000 || sec >= 15)
-                {
-                    double mbps = (sumIncl + pdiff * 24) * 8.0 / sec / 1000000.0;
-                    Log(string.Format(De, "Mitschnitt: Ø {0} / {1} Bytes, {2:N0} Pakete/s, ~{3:N1} Mbit/s (snaplen={4})",
-                        sumIncl / pdiff, sumOrig / pdiff, pdiff / sec, mbps, savedSnaplen));
-                    sumIncl = 0; sumOrig = 0; lastLogPkts = packets; lastLogTicks = Environment.TickCount;
-                }
                 if (packets == 1)
                 {
                     Log("Erste Pakete verarbeitet.");
@@ -6346,7 +6365,7 @@ Kein Gerätename? Die Box kennt das Gerät nicht unter dieser IP oder Reverse-DN
 Land fehlt? RIPEstat (RIPE NCC, Niederlande) liefert den Ländercode verschlüsselt per HTTPS. Die App fragt gedrosselt (höchstens zwei gleichzeitig), versucht Zeitüberschreitungen einmal sofort erneut und andere Fehler nach 90 Sekunden. Erfolge werden gecacht.
 
 EINSCHRÄNKUNGEN - Boxmodell und Firmware
-Der Mitschnitt nutzt den Endpunkt /cgi-bin/capture_notimeout und die Anmeldung ueber login_sid.lua?version=2 (PBKDF2). Beides bieten vor allem neuere FRITZOS-Versionen. Bei aelterer Firmware oder anderen Modellen koennen die Endpunkte fehlen oder anders heissen; die App probt mehrere Varianten und meldet im Register Probleme, wenn kein Stream zustande kommt. Standardmaessig werden pro Paket nur 64 Byte (nur Header: IP, Port, Flags) von der Box uebertragen (snaplen=64 in settings.txt); das haelt den Mitschnitt-Strom ueber WLAN moeglichst klein. Optional lassen sich in settings.txt eigene Filter setzen (capturefilter=not host <eigene-IP>, um den eigenen PC und den Mitschnitt-Rueckstrom auszusparen). Volle Pakete bzw. Payload-Analyse: snaplen=1600 bzw. 128. Volumen und Raten werden weiter aus der originaelen Paketlaenge berechnet; die tatsaechliche Bytes-Rate des Mitschnitts steht in FBLM_monitor.log. Bei WLAN-Verbindung des PCs ist trotzdem ein LAN-Kabel die sauberste Loesung, weil der Mitschnitt sonst denselben Halbduplex-Kanal wie der Upload belegt.
+Der Mitschnitt nutzt den Endpunkt /cgi-bin/capture_notimeout und die Anmeldung ueber login_sid.lua?version=2 (PBKDF2). Beides bieten vor allem neuere FRITZOS-Versionen. Bei aelterer Firmware oder anderen Modellen koennen die Endpunkte fehlen oder anders heissen; die App probt mehrere Varianten und meldet im Register Probleme, wenn kein Stream zustande kommt. Standardmaessig werden pro Paket nur 64 Byte (nur Header: IP, Port, Flags) von der Box uebertragen (snaplen=64 in settings.txt); das haelt den Mitschnitt-Strom ueber WLAN moeglichst klein. Optional lassen sich in settings.txt eigene Filter setzen (capturefilter=not host <eigene-IP>, um den eigenen PC und den Mitschnitt-Rueckstrom auszusparen). Volle Pakete bzw. Payload-Analyse: snaplen=1600 bzw. 128. Volumen und Raten werden weiter aus der originaelen Paketlaenge berechnet. Bei WLAN-Verbindung des PCs ist trotzdem ein LAN-Kabel die sauberste Loesung, weil der Mitschnitt sonst denselben Halbduplex-Kanal wie der Upload belegt.
 Die angebotenen Schnittstellen und ihre Nummern (etwa all (3-0), lan0, wlan, guest) haengen vom Modell und von der Firmware ab. Die Liste wird bei jedem Login neu gelesen; nicht vorhandene Interfaces koennen nicht ausgewaehlt werden.
 Geraetelisten aus data.lua und UPnP sind nicht auf allen Modellen/Versionen gleich vollstaendig. Fehlen Namen oder MACs, weicht die App auf lokales ARP und die OUI-Tabelle aus. Gaeste-WLAN, Mesh-Repeater, Client-Isolation oder interne Bridges koennen einzelne Clients im Mitschnitt unsichtbar machen.
 Hardware-Offloading und modellabhaengige Capture-Pfade koennen Verkehr auslassen; Broadcast, mDNS und SSDP werden nicht auf allen Firmware-Versionen an den Mitschnitt weitergegeben. Die Anzeige erhebt deshalb keinen Anspruch auf Vollstaendigkeit.
@@ -6464,7 +6483,7 @@ No device name? The box does not know the device under this IP or reverse DNS re
 No country? RIPEstat (RIPE NCC, Netherlands) returns the country code over HTTPS. The app throttles requests (at most two in parallel), retries timeouts once immediately and other failures after 90 seconds. Successful lookups are cached.
 
 LIMITATIONS - box model and firmware
-Capture uses the /cgi-bin/capture_notimeout endpoint and login via login_sid.lua?version=2 (PBKDF2). Both are offered mainly by newer FRITZOS versions. Older firmware or other models may lack these endpoints or use different ones; the app tries several variants and reports failure in the Issues tab. By default only 64 bytes per packet (headers only: IP, port, flags) are transferred from the box (snaplen=64 in settings.txt) to keep the capture stream over Wi-Fi as small as possible. Optional BPF filter in settings.txt (capturefilter=not host <own-IP> to exclude your own PC and the capture feedback). Full packets / payload analysis: snaplen=1600 / 128. Volumes and rates still use the original packet length; the actual capture stream rate is logged in FBLM_monitor.log. On a Wi-Fi-connected PC, a LAN cable is still the cleanest solution because the capture stream shares the same half-duplex airtime as your upload.
+Capture uses the /cgi-bin/capture_notimeout endpoint and login via login_sid.lua?version=2 (PBKDF2). Both are offered mainly by newer FRITZOS versions. Older firmware or other models may lack these endpoints or use different ones; the app tries several variants and reports failure in the Issues tab. By default only 64 bytes per packet (headers only: IP, port, flags) are transferred from the box (snaplen=64 in settings.txt) to keep the capture stream over Wi-Fi as small as possible. Optional BPF filter in settings.txt (capturefilter=not host <own-IP> to exclude your own PC and the capture feedback). Full packets / payload analysis: snaplen=1600 / 128. Volumes and rates still use the original packet length. On a Wi-Fi-connected PC, a LAN cable is still the cleanest solution because the capture stream shares the same half-duplex airtime as your upload.
 Available interfaces and their numbers (all (3-0), lan0, wlan, guest ...) depend on model and firmware. The list is re-read at every login; missing interfaces cannot be selected.
 Device lists from data.lua and UPnP are not equally complete on all models. If names or MACs are missing, the app falls back to local ARP and the OUI table. Guest Wi-Fi, mesh repeaters, client isolation or internal bridges can hide individual clients from the capture.
 Hardware offloading and model-specific capture paths can omit traffic; broadcast, mDNS and SSDP are not forwarded on all firmware versions. The display therefore makes no claim of completeness.
@@ -6482,7 +6501,7 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             string[] texts = Lang.English ? textsEn : textsDe;
             // Version = Release-Nummer - Build-Datum/-Uhrzeit der EXE
             texts[0] = texts[0].Replace("{VERSION}",
-                "1.3 - " + File.GetLastWriteTime(Application.ExecutablePath).ToString("yy.MM.dd HH:mm", De));
+                "1.3.3 - " + File.GetLastWriteTime(Application.ExecutablePath).ToString("yy.MM.dd HH:mm", De));
             using (Form h = new Form())
             {
                 h.Text = Lang.T("Hilfe - FB-Live-Monitor", "Help - FB-Live-Monitor");
