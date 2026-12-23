@@ -5493,6 +5493,10 @@ namespace FbMonitorNative
             if (txtPw.Text.Length == 0) { Status("Bitte Box-Passwort eingeben"); connecting = false; ResetStartButton(); return; }
             string user = txtUser.Text.Trim();
             string pw = txtPw.Text;   // nur im Speicher, nie loggen
+            box = BoxBaseUrl(box);
+            if (tr064View != null)
+                tr064View.Text = Lang.T("Bitte warten – TR-064-Daten werden von der Box gelesen …",
+                                        "Please wait – reading TR-064 data from the box …");
             // Anmeldung und Box-Abfragen laufen im Hintergrund, damit das Fenster
             // nicht einfriert (bei maximiertem Fenster sonst kurz „klein")
             Thread login = new Thread(new ThreadStart(delegate
@@ -6752,6 +6756,26 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             return k.StartsWith("New", StringComparison.Ordinal) ? k.Substring(3) : k;
         }
 
+        // Einmalig auf private IPv4 normalisieren: verhindert doppelte Anmeldungen
+        // ueber IPv4 und IPv6 (Happy-Eyeballs/Retry) im Box-Log
+        private static string BoxBaseUrl(string box)
+        {
+            box = (box ?? "").Trim().TrimEnd('/');
+            try
+            {
+                Uri u = new Uri(box);
+                IPAddress ip;
+                if (!IPAddress.TryParse(u.Host, out ip))
+                {
+                    IPAddress v4 = Dns.GetHostAddresses(u.Host).FirstOrDefault(a =>
+                        a.AddressFamily == AddressFamily.InterNetwork && Tools.IsPrivate(a.ToString()));
+                    if (v4 != null) return u.Scheme + "://" + v4;
+                }
+            }
+            catch { }
+            return box;
+        }
+
         // Box-URL auf private IPv4 normalisieren (fritzbox.local loest der HTTP-Client nicht immer auf)
         private static string NormBoxUrl(string box, string path)
         {
@@ -7503,7 +7527,7 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                 DateTime.Now.Subtract(lastBoxEventsFetch).TotalSeconds > 60)
             {
                 lastBoxEventsFetch = DateTime.Now;
-                string b = txtBox.Text.Trim().TrimEnd('/'), s = currentSid,
+                string b = BoxBaseUrl(txtBox.Text), s = currentSid,
                        u = txtUser.Text.Trim(), pw = txtPw.Text;
                 Thread bt = new Thread(new ThreadStart(delegate { LoadBoxEvents(b, s); }));
                 bt.IsBackground = true;
