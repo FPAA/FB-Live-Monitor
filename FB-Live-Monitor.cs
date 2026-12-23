@@ -2957,7 +2957,8 @@ namespace FbMonitorNative
         public void SaveProfileBounds(Rectangle r) { savedProfileBounds = r; SaveSettings(); }
         private string savedBox = "http://fritzbox.local";
         private string savedIface = "";
-        private int savedSnaplen = 128;
+        private int savedSnaplen = 64;
+        private string savedCaptureFilter = "";
         private string boxModel = "";
         private readonly Dictionary<string, string[]> ifacesByModel = new Dictionary<string, string[]>();
         private string savedUser = "";
@@ -3109,7 +3110,8 @@ namespace FbMonitorNative
                     else if (k == "box" && v.Length > 0) savedBox = v;
                     else if (k == "user") savedUser = v;
                     else if (k == "iface") savedIface = v;
-                    else if (k == "snaplen") { int s; if (int.TryParse(v, out s) && s >= 64 && s <= 1600) savedSnaplen = s; }
+                    else if (k == "snaplen") { int s; if (int.TryParse(v, out s) && s >= 40 && s <= 1600) savedSnaplen = s; }
+                    else if (k == "capturefilter") savedCaptureFilter = v;
                     else if (k.StartsWith("ifaces_", StringComparison.OrdinalIgnoreCase))
                         ifacesByModel[k] = v.Split('|').Where(x => x.Length > 0).ToArray();
                     else if (k == "window")
@@ -3180,6 +3182,7 @@ namespace FbMonitorNative
                     "user=" + txtUser.Text.Trim(),
                     "iface=" + (cmbIface != null && cmbIface.SelectedItem != null ? cmbIface.SelectedItem.ToString() : savedIface),
                     "snaplen=" + savedSnaplen,
+                    "capturefilter=" + savedCaptureFilter,
                     "window=" + r.X + ";" + r.Y + ";" + r.Width + ";" + r.Height,
                     "maximized=" + (WindowState == FormWindowState.Maximized),
                     "lang=" + (Lang.English ? "en" : "de"),
@@ -5627,7 +5630,8 @@ namespace FbMonitorNative
                 // Exakt der Aufruf, den die Mitschnitt-Seite der Box selbst
                 // benutzt (img src), nur ohne ".lua" am Endpunkt.
                 string url = a.Box + "/cgi-bin/capture_notimeout?sid=" + Uri.EscapeDataString(a.Sid) +
-                             "&capture=Start&snaplen=" + savedSnaplen + "&filter=&ifaceorminor=" + Uri.EscapeDataString(iv);
+                             "&capture=Start&snaplen=" + savedSnaplen + "&filter=" +
+                             Uri.EscapeDataString(savedCaptureFilter) + "&ifaceorminor=" + Uri.EscapeDataString(iv);
                 for (int attempt = 0; attempt < 3 && !stopping; attempt++)
                 {
                   streamEof = false;
@@ -5707,7 +5711,8 @@ namespace FbMonitorNative
             state.LinkType = (int)linkType;
             Log("pcap-Stream: Link-Type " + linkType + (nano ? ", Nanosekunden" : ""));
             byte[] rh = new byte[16];
-            long packets = 0;
+            long packets = 0, sumIncl = 0, sumOrig = 0, lastLogPkts = 0;
+            long lastLogTicks = Environment.TickCount;
             while (!stopping)
             {
                 if (!Tools.ReadExactly(s, rh, 0, 16))
@@ -5733,6 +5738,16 @@ namespace FbMonitorNative
                     return true;
                 }
                 packets++;
+                sumIncl += incl; sumOrig += origLen;
+                long pdiff = Math.Max(1, packets - lastLogPkts);
+                double sec = Math.Max(0.001, (Environment.TickCount - lastLogTicks) / 1000.0);
+                if (pdiff >= 5000 || sec >= 15)
+                {
+                    double mbps = (sumIncl + pdiff * 24) * 8.0 / sec / 1000000.0;
+                    Log(string.Format(De, "Mitschnitt: Ø {0} / {1} Bytes, {2:N0} Pakete/s, ~{3:N1} Mbit/s (snaplen={4})",
+                        sumIncl / pdiff, sumOrig / pdiff, pdiff / sec, mbps, savedSnaplen));
+                    sumIncl = 0; sumOrig = 0; lastLogPkts = packets; lastLogTicks = Environment.TickCount;
+                }
                 if (packets == 1)
                 {
                     Log("Erste Pakete verarbeitet.");
@@ -6331,7 +6346,7 @@ Kein Gerätename? Die Box kennt das Gerät nicht unter dieser IP oder Reverse-DN
 Land fehlt? RIPEstat (RIPE NCC, Niederlande) liefert den Ländercode verschlüsselt per HTTPS. Die App fragt gedrosselt (höchstens zwei gleichzeitig), versucht Zeitüberschreitungen einmal sofort erneut und andere Fehler nach 90 Sekunden. Erfolge werden gecacht.
 
 EINSCHRÄNKUNGEN - Boxmodell und Firmware
-Der Mitschnitt nutzt den Endpunkt /cgi-bin/capture_notimeout und die Anmeldung ueber login_sid.lua?version=2 (PBKDF2). Beides bieten vor allem neuere FRITZOS-Versionen. Bei aelterer Firmware oder anderen Modellen koennen die Endpunkte fehlen oder anders heissen; die App probt mehrere Varianten und meldet im Register Probleme, wenn kein Stream zustande kommt. Standardmaessig werden pro Paket nur 128 Byte (Header + Anfang der Nutzdaten) von der Box uebertragen (snaplen=128 in settings.txt); das haelt den Mitschnitt-Strom auch ueber WLAN klein und verlangsamt eigene Uploads nicht. Volle Pakete: snaplen=1600. Volumen und Raten werden trotzdem aus der originaelen Paketlaenge berechnet.
+Der Mitschnitt nutzt den Endpunkt /cgi-bin/capture_notimeout und die Anmeldung ueber login_sid.lua?version=2 (PBKDF2). Beides bieten vor allem neuere FRITZOS-Versionen. Bei aelterer Firmware oder anderen Modellen koennen die Endpunkte fehlen oder anders heissen; die App probt mehrere Varianten und meldet im Register Probleme, wenn kein Stream zustande kommt. Standardmaessig werden pro Paket nur 64 Byte (nur Header: IP, Port, Flags) von der Box uebertragen (snaplen=64 in settings.txt); das haelt den Mitschnitt-Strom ueber WLAN moeglichst klein. Optional lassen sich in settings.txt eigene Filter setzen (capturefilter=not host <eigene-IP>, um den eigenen PC und den Mitschnitt-Rueckstrom auszusparen). Volle Pakete bzw. Payload-Analyse: snaplen=1600 bzw. 128. Volumen und Raten werden weiter aus der originaelen Paketlaenge berechnet; die tatsaechliche Bytes-Rate des Mitschnitts steht in FBLM_monitor.log. Bei WLAN-Verbindung des PCs ist trotzdem ein LAN-Kabel die sauberste Loesung, weil der Mitschnitt sonst denselben Halbduplex-Kanal wie der Upload belegt.
 Die angebotenen Schnittstellen und ihre Nummern (etwa all (3-0), lan0, wlan, guest) haengen vom Modell und von der Firmware ab. Die Liste wird bei jedem Login neu gelesen; nicht vorhandene Interfaces koennen nicht ausgewaehlt werden.
 Geraetelisten aus data.lua und UPnP sind nicht auf allen Modellen/Versionen gleich vollstaendig. Fehlen Namen oder MACs, weicht die App auf lokales ARP und die OUI-Tabelle aus. Gaeste-WLAN, Mesh-Repeater, Client-Isolation oder interne Bridges koennen einzelne Clients im Mitschnitt unsichtbar machen.
 Hardware-Offloading und modellabhaengige Capture-Pfade koennen Verkehr auslassen; Broadcast, mDNS und SSDP werden nicht auf allen Firmware-Versionen an den Mitschnitt weitergegeben. Die Anzeige erhebt deshalb keinen Anspruch auf Vollstaendigkeit.
@@ -6449,7 +6464,7 @@ No device name? The box does not know the device under this IP or reverse DNS re
 No country? RIPEstat (RIPE NCC, Netherlands) returns the country code over HTTPS. The app throttles requests (at most two in parallel), retries timeouts once immediately and other failures after 90 seconds. Successful lookups are cached.
 
 LIMITATIONS - box model and firmware
-Capture uses the /cgi-bin/capture_notimeout endpoint and login via login_sid.lua?version=2 (PBKDF2). Both are offered mainly by newer FRITZOS versions. Older firmware or other models may lack these endpoints or use different ones; the app tries several variants and reports failure in the Issues tab. By default only 128 bytes per packet (headers + start of payload) are transferred from the box (snaplen=128 in settings.txt), keeping the capture stream over Wi-Fi small so your own uploads are not slowed down. Full packets: snaplen=1600. Volumes and rates still use the original packet length.
+Capture uses the /cgi-bin/capture_notimeout endpoint and login via login_sid.lua?version=2 (PBKDF2). Both are offered mainly by newer FRITZOS versions. Older firmware or other models may lack these endpoints or use different ones; the app tries several variants and reports failure in the Issues tab. By default only 64 bytes per packet (headers only: IP, port, flags) are transferred from the box (snaplen=64 in settings.txt) to keep the capture stream over Wi-Fi as small as possible. Optional BPF filter in settings.txt (capturefilter=not host <own-IP> to exclude your own PC and the capture feedback). Full packets / payload analysis: snaplen=1600 / 128. Volumes and rates still use the original packet length; the actual capture stream rate is logged in FBLM_monitor.log. On a Wi-Fi-connected PC, a LAN cable is still the cleanest solution because the capture stream shares the same half-duplex airtime as your upload.
 Available interfaces and their numbers (all (3-0), lan0, wlan, guest ...) depend on model and firmware. The list is re-read at every login; missing interfaces cannot be selected.
 Device lists from data.lua and UPnP are not equally complete on all models. If names or MACs are missing, the app falls back to local ARP and the OUI table. Guest Wi-Fi, mesh repeaters, client isolation or internal bridges can hide individual clients from the capture.
 Hardware offloading and model-specific capture paths can omit traffic; broadcast, mDNS and SSDP are not forwarded on all firmware versions. The display therefore makes no claim of completeness.
