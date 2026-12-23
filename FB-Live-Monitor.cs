@@ -6292,7 +6292,7 @@ Zeigt live: Name, IP, MAC, Hersteller, vermutetes System, Status (aktiv/Leerlauf
 ZUSATZFENSTER (Buttons „Analysen“ und „FB“ unter Start/Info; Analysen auch per Klick auf eine Windows-Benachrichtigung): „Analysen“ zeigt Probleme und Payload, das maximierte „FB“-Fenster zeigt FB-Ereignisse, TR-064 und einen Mitschnitt-Button für den Browser. Position und Größe werden gespeichert; beide Zusatzfenster öffnen standardmäßig maximiert und folgen dem hellen/dunklen Design. Das Info-Fenster enthält unten einen anklickbaren Verweis auf https://github.com/FPAA/FB-Live-Monitor.
 Probleme = gesammelte Fehler und Warnungen (neueste zuerst), farblich nach Schwere. Rechtsklick auf eine Meldung zeigt Details (Gerät, Fakten, passende Verbindungen, Log-Auszug), filtert das Gerät, öffnet sein Profil, springt ins Log oder kopiert die Meldung. Der Probleme-Export speichert alle Meldungen als HTML-Datei im Rechner-Unterordner; Einträge werden nicht automatisch gelöscht, das Suchfeld filtert nach Text, Art oder Uhrzeit. Auch auffällige Pakete werden gemeldet: ICMP nicht erreichbar/Redirect/Zeitüberschreitung sowie DNS-Fehler (z. B. NXDOMAIN). DoH-/DoT-Hinweise zeigen, wenn ein Gerät verschlüsseltes DNS an einen externen Anbieter richtet — je Gerät und Ziel nur einmal. Ein MAC-Wechsel bei derselben IP (etwa durch Zufalls-MAC) wird ebenfalls als Hinweis gemeldet. Weitere Hinweise: Portscan (viele Ports in 10 Sekunden), SYN ohne SYN-ACK, RST ohne Verbindung, HTTP-5xx-Fehler und ein zweiter DHCP-Server im Netz. Ist oben 'Melden' aktiviert, erscheint jedes neue Problem und jedes neue Gerät zusätzlich als Windows-Benachrichtigung neben der Uhr — auch bei minimiertem Fenster; ein Klick auf die Meldung öffnet das Analysen-Fenster mit der Register Probleme.
 FB-Ereignisse = Meldungen aus dem Box-Log (Oberfläche #/log), gelesen über data.lua?page=log mit der bestehenden Sitzung, etwa einmal pro Minute aktualisiert — mit Suche und HTML-Export.
-TR-064 wird beim Verbinden geladen und etwa einmal pro Minute aktualisiert. Die Geräteliste der Box steht als Tabelle mit den Spalten Name, IP, MAC, Profil, WAN, Anbindung WLAN/LAN, Band, Tempo und WLAN-Details (Signal, Kanalbreite, Standard, sofern die Box es meldet), dazu die Kindersicherungs-Sperren und alle gelesenen WLAN-Werte der einzelnen Funkmodule. Die Tabellenhöhe ist am Trenner verschiebbar, die Spaltenbreiten sind ziehbar (Zeilenhöhe bleibt fest); ein Klick auf eine Spaltenüberschrift sortiert, IP-Adressen numerisch (192.168.1.10 vor .11). Höhe, Breiten und Sortierung werden gespeichert. Im Geräteprofil stehen oben die Verbindungsziele mit Suche und HTML-Export.
+TR-064 wird beim Verbinden geladen und etwa einmal pro Minute aktualisiert. Die Geräteliste der Box steht als Tabelle mit den Spalten Name, IP, MAC, Profil, WAN, Anbindung WLAN/LAN, Band, Tempo und WLAN-Details (Anbindung und Datenrate direkt aus `X_AVM-DE_GetSpecificHostEntryByIP`, sofern die Box es meldet), dazu die Kindersicherungs-Sperren und alle gelesenen WLAN-Werte der einzelnen Funkmodule. Unter „Schalter“ stehen alle rein lesend ausgelesenen Einstellungen und Zustände der Box (Sicherheit, Fernzugriff, UPnP, MyFritz, DHCP, WAN, WLAN, Speicher, Telefonie, System) — ohne Passwörter und ohne jede Änderung; sie sind im TR-064-HTML-Export enthalten. Die Tabellenhöhe ist am Trenner verschiebbar, die Spaltenbreiten sind ziehbar (Zeilenhöhe bleibt fest); ein Klick auf eine Spaltenüberschrift sortiert, IP-Adressen numerisch (192.168.1.10 vor .11). Höhe, Breiten und Sortierung werden gespeichert. Im Geräteprofil stehen oben die Verbindungsziele mit Suche und HTML-Export.
 
 TRAFFIC ÜBER ZEIT
 Der Chart links oben zeigt den Datenverkehr der letzten zwei Minuten (2-Sekunden-Intervalle) als Fläche; unten stehen Start- und Endzeit, oben rechts die Spitze im Zeitfenster.",
@@ -6410,7 +6410,7 @@ Shows live: name, IP, MAC, vendor, suspected system, status, first and last cont
 EXTRA WINDOWS (buttons 'Analysis' and 'FB' below Start/Info; Analysis also via clicking a Windows notification): 'Analysis' shows Issues and Payload, the maximized 'FB' window shows box events, TR-064 and a capture button that opens the browser. Position and size are saved; both windows follow the light/dark theme. The Info window has a clickable link to https://github.com/FPAA/FB-Live-Monitor at the bottom.
 Issues = collected errors and warnings (newest first), coloured by severity. Right-click an issue shows details (device, facts, related connections, log excerpt), filters the device, opens its profile, jumps to the log or copies the message. The issues export saves all messages as an HTML file in the computer subfolder; entries are never deleted automatically, the search box filters by text, type or time. Unusual packets are reported too: ICMP unreachable/redirect/time exceeded and DNS errors (e.g. NXDOMAIN). DoH/DoT hints show encrypted DNS at an external provider - once per device and target. MAC changes on the same IP, port scans (many ports in 10 seconds), SYN without SYN-ACK, RST without connection, HTTP 5xx errors and a second DHCP server are reported as well. With 'Notify' enabled in the header, every new issue and every new device also appears as a Windows notification near the clock - even when minimized; clicking the message opens the analysis window on the Issues tab.
 Box events = messages from the box log (UI #/log), read via data.lua?page=log with the existing session and refreshed about once a minute - with search and HTML export.
-TR-064 is loaded on connect and refreshed about once a minute. The box device list is a table with the columns name, IP, MAC, profile, WAN, Wi-Fi/LAN connection, band, speed and Wi-Fi details (signal, channel width, standard, if the box reports them), plus parental-control blocks and all readable Wi-Fi values of each radio module. The table height can be dragged at the divider, column widths are resizable (row height stays fixed); clicking a column header sorts, IP addresses numerically (192.168.1.10 before .11). Height, widths and sort order are saved. The device profile has the destination list with search and HTML export.
+TR-064 is loaded on connect and refreshed about once a minute. The box device list is a table with the columns name, IP, MAC, profile, WAN, Wi-Fi/LAN connection, band, speed and Wi-Fi details (connection and data rate directly from `X_AVM-DE_GetSpecificHostEntryByIP`, if the box reports them), plus parental-control blocks and all readable Wi-Fi values of each radio module. Under 'Switches' all read-only settings and states of the box are listed (security, remote access, UPnP, MyFritz, DHCP, WAN, WLAN, storage, telephony, system) - without passwords and without any changes; they are included in the TR-064 HTML export. The table height can be dragged at the divider, column widths are resizable (row height stays fixed); clicking a column header sorts, IP addresses numerically (192.168.1.10 before .11). Height, widths and sort order are saved. The device profile has the destination list with search and HTML export.
 
 TRAFFIC OVER TIME
 The chart at the top left shows traffic of the last two minutes (2-second intervals) as an area; start and end times are at the bottom, the peak at the top right.",
@@ -6658,7 +6658,8 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
 
         // Alle Felder einer SOAP-Antwort: ein Aufruf liefert viele Werte
         private Dictionary<string, string> SoapAll(string box, string sidAuth, string basic, string action,
-                                                   string argument, string service, string control, bool logFailure)
+                                                   string argument, string service, string control, bool logFailure,
+                                                   int timeout = 4000)
         {
             Dictionary<string, string> res = new Dictionary<string, string>();
             Uri u;
@@ -6702,7 +6703,7 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                     string reqUrl = url + (auth == "COOKIE" ? "?sid=" + Uri.EscapeDataString(sidOnly) : "");
                     HttpWebRequest r = (HttpWebRequest)WebRequest.Create(reqUrl);
                     r.Method = "POST";
-                    r.Timeout = 4000; r.ReadWriteTimeout = 4000; r.Proxy = null;
+                    r.Timeout = timeout; r.ReadWriteTimeout = timeout; r.Proxy = null;
                     r.ContentType = "text/xml; charset=\"utf-8\"";
                     r.Headers["SOAPACTION"] = "\"" + urn + "#" + action + "\"";
                     if (auth == "DIGEST")
@@ -6727,10 +6728,17 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                 }
                 catch (WebException wex)
                 {
-                    if (digestChallenge.Length == 0 && wex.Response != null)
-                        digestChallenge = wex.Response.Headers["WWW-Authenticate"] ?? "";
+                    if (wex.Response != null)
+                    {
+                        int code = (int)((HttpWebResponse)wex.Response).StatusCode;
+                        // SOAP-Fehler oder Dienst nicht vorhanden: keine weiteren Auth-Versuche
+                        if (code == 500 || code == 404 || code == 501) break;
+                        if (digestChallenge.Length == 0)
+                            digestChallenge = wex.Response.Headers["WWW-Authenticate"] ?? "";
+                    }
+                    else break;   // Verbindungsfehler nicht 5x wiederholen
                 }
-                catch { }
+                catch { break; }
             }
             if (logFailure) Log("TR-064 " + action + " nicht lesbar");
             return res;
@@ -6814,6 +6822,17 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                    s.StartsWith("802.11", StringComparison.OrdinalIgnoreCase);
         }
 
+        private static string BandFromPort(string port)
+        {
+            if (string.IsNullOrEmpty(port)) return null;
+            if (port.IndexOf("2,4", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                port.IndexOf("2.4", StringComparison.OrdinalIgnoreCase) >= 0) return "2,4 GHz";
+            if (port.IndexOf("6 GHz", StringComparison.OrdinalIgnoreCase) >= 0) return "6 GHz";
+            if (port.IndexOf("5 GHz", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                port.IndexOf("5G", StringComparison.OrdinalIgnoreCase) >= 0) return "5 GHz";
+            return null;
+        }
+
         private static string WlanVal(Dictionary<string, string> d, params string[] keys)
         {
             if (d == null) return null;
@@ -6871,6 +6890,148 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             }
             inst = 0;
             return null;
+        }
+
+        // Rein lesende Get-Aktionen aller Dienste laut tr64desc.xml/SCPD der Box.
+        // Keine Set*-Aktionen, keine Passwoerter/Zugangsdaten.
+        private static readonly string[][] SwitchQueries = new string[][]
+        {
+            // Sicherheit / Zugriff
+            new[] { "Sicherheit", "LANConfigSecurity", "lanconfigsecurity", "GetInfo" },
+            new[] { "Sicherheit", "LANConfigSecurity", "lanconfigsecurity", "X_AVM-DE_GetAnonymousLogin" },
+            new[] { "Sicherheit", "LANConfigSecurity", "lanconfigsecurity", "X_AVM-DE_GetCurrentUser" },
+            new[] { "Sicherheit", "UserInterface", "userif", "GetInfo" },
+            new[] { "Sicherheit", "UserInterface", "userif", "X_AVM-DE_GetInfo" },
+            new[] { "Sicherheit", "UserInterface", "userif", "X_AVM-DE_GetInternationalConfig" },
+            new[] { "Sicherheit", "X_AVM-DE_Auth", "x_auth", "GetInfo" },
+            new[] { "Sicherheit", "X_AVM-DE_Auth", "x_auth", "GetState" },
+            new[] { "Sicherheit", "DeviceConfig", "deviceconfig", "X_AVM-DE_GetSupportDataEnable" },
+            new[] { "Sicherheit", "DeviceConfig", "deviceconfig", "X_AVM-DE_GetSupportDataInfo" },
+            new[] { "Sicherheit", "DeviceConfig", "deviceconfig", "X_AVM-DE_GetUserAgreement" },
+            new[] { "Sicherheit", "ManagementServer", "mgmsrv", "GetInfo" },
+            new[] { "Sicherheit", "ManagementServer", "mgmsrv", "X_AVM-DE_GetTR069FirmwareDownloadEnabled" },
+            new[] { "Sicherheit", "DeviceInfo", "deviceinfo", "GetSecurityPort" },
+            new[] { "Sicherheit", "Layer3Forwarding", "layer3forwarding", "GetDefaultConnectionService" },
+            new[] { "Sicherheit", "Layer3Forwarding", "layer3forwarding", "GetForwardNumberOfEntries" },
+            // Fernzugriff / Cloud / UPnP
+            new[] { "Fernzugriff", "X_AVM-DE_RemoteAccess", "x_remote", "GetInfo" },
+            new[] { "Fernzugriff", "X_AVM-DE_RemoteAccess", "x_remote", "GetDDNSInfo" },
+            new[] { "Fernzugriff", "X_AVM-DE_RemoteAccess", "x_remote", "GetDDNSProviders" },
+            new[] { "Fernzugriff", "X_AVM-DE_MyFritz", "x_myfritz", "GetInfo" },
+            new[] { "Fernzugriff", "X_AVM-DE_MyFritz", "x_myfritz", "GetNumberOfServices" },
+            new[] { "Fernzugriff", "X_AVM-DE_UPnP", "x_upnp", "GetInfo" },
+            new[] { "Fernzugriff", "X_AVM-DE_USPController", "x_uspcontroller", "GetInfo" },
+            new[] { "Fernzugriff", "X_AVM-DE_USPController", "x_uspcontroller", "GetUSPMyFRITZEnable" },
+            new[] { "Fernzugriff", "X_AVM-DE_USPController", "x_uspcontroller", "GetUSPControllerNumberOfEntries" },
+            new[] { "Fernzugriff", "X_AVM-DE_AppSetup", "x_appsetup", "GetConfig" },
+            new[] { "Fernzugriff", "X_AVM-DE_AppSetup", "x_appsetup", "GetAppRemoteInfo" },
+            new[] { "Fernzugriff", "X_AVM-DE_AppSetup", "x_appsetup", "GetAppMessageFilter" },
+            // Heimnetz / DHCP
+            new[] { "Heimnetz", "LANHostConfigManagement", "lanhostconfigmgm", "GetInfo" },
+            new[] { "Heimnetz", "LANHostConfigManagement", "lanhostconfigmgm", "GetAddressRange" },
+            new[] { "Heimnetz", "LANHostConfigManagement", "lanhostconfigmgm", "GetIPRoutersList" },
+            new[] { "Heimnetz", "LANHostConfigManagement", "lanhostconfigmgm", "GetSubnetMask" },
+            new[] { "Heimnetz", "LANHostConfigManagement", "lanhostconfigmgm", "GetDNSServers" },
+            new[] { "Heimnetz", "LANHostConfigManagement", "lanhostconfigmgm", "GetIPInterfaceNumberOfEntries" },
+            new[] { "Heimnetz", "LANEthernetInterfaceConfig", "lanethernetifcfg", "GetInfo" },
+            new[] { "Heimnetz", "LANEthernetInterfaceConfig", "lanethernetifcfg", "GetStatistics" },
+            new[] { "Heimnetz", "Hosts", "hosts", "GetHostNumberOfEntries" },
+            new[] { "Heimnetz", "Hosts", "hosts", "X_AVM-DE_GetInfo" },
+            new[] { "Heimnetz", "Hosts", "hosts", "X_AVM-DE_GetChangeCounter" },
+            new[] { "Heimnetz", "Hosts", "hosts", "X_AVM-DE_GetMeshListPath" },
+            new[] { "Heimnetz", "X_AVM-DE_HostFilter", "x_hostfilter", "GetFilterProfiles" },
+            new[] { "Heimnetz", "X_AVM-DE_HostFilter", "x_hostfilter", "GetTicketIDStatus" },
+            // WAN / Internet
+            new[] { "WAN", "WANIPConnection", "wanipconnection1", "GetInfo" },
+            new[] { "WAN", "WANIPConnection", "wanipconnection1", "GetStatusInfo" },
+            new[] { "WAN", "WANIPConnection", "wanipconnection1", "GetNATRSIPStatus" },
+            new[] { "WAN", "WANIPConnection", "wanipconnection1", "GetConnectionTypeInfo" },
+            new[] { "WAN", "WANIPConnection", "wanipconnection1", "GetExternalIPAddress" },
+            new[] { "WAN", "WANIPConnection", "wanipconnection1", "GetPortMappingNumberOfEntries" },
+            new[] { "WAN", "WANPPPConnection", "wanpppconn1", "GetInfo" },
+            new[] { "WAN", "WANPPPConnection", "wanpppconn1", "GetStatusInfo" },
+            new[] { "WAN", "WANPPPConnection", "wanpppconn1", "GetNATRSIPStatus" },
+            new[] { "WAN", "WANPPPConnection", "wanpppconn1", "GetExternalIPAddress" },
+            new[] { "WAN", "WANPPPConnection", "wanpppconn1", "GetPortMappingNumberOfEntries" },
+            new[] { "WAN", "WANPPPConnection", "wanpppconn1", "X_AVM-DE_GetAutoDisconnectTimeSpan" },
+            new[] { "WAN", "WANCommonInterfaceConfig", "wancommonifconfig1", "GetCommonLinkProperties" },
+            new[] { "WAN", "WANCommonInterfaceConfig", "wancommonifconfig1", "X_AVM-DE_GetAddonInfos" },
+            new[] { "WAN", "WANCommonInterfaceConfig", "wancommonifconfig1", "X_AVM-DE_GetFallbackProtectionInfo" },
+            new[] { "WAN", "WANCommonInterfaceConfig", "wancommonifconfig1", "X_AVM-DE_GetActiveProvider" },
+            new[] { "WAN", "WANCommonInterfaceConfig", "wancommonifconfig1", "X_AVM-DE_GetWANMacAddressList" },
+            new[] { "WAN", "WANEthernetLinkConfig", "wanethlinkconfig1", "GetEthernetLinkStatus" },
+            new[] { "WAN", "X_AVM-DE_WANMobileConnection", "x_wanmobileconn", "GetInfo" },
+            new[] { "WAN", "X_AVM-DE_WANMobileConnection", "x_wanmobileconn", "GetInfoEx" },
+            new[] { "WAN", "X_AVM-DE_WANMobileConnection", "x_wanmobileconn", "GetAccessTechnology" },
+            new[] { "WAN", "X_AVM-DE_WANMobileConnection", "x_wanmobileconn", "GetPreferredAccessTechnology" },
+            new[] { "WAN", "X_AVM-DE_WANMobileConnection", "x_wanmobileconn", "GetEnabledBandCapabilities" },
+            new[] { "WAN", "X_AVM-DE_WANMobileConnection", "x_wanmobileconn", "GetBandCapabilities" },
+            // Speicher / Media
+            new[] { "Speicher", "X_AVM-DE_Storage", "x_storage", "GetInfo" },
+            new[] { "Speicher", "X_AVM-DE_WebDAVClient", "x_webdav", "GetInfo" },
+            new[] { "Speicher", "X_AVM-DE_Media", "x_media", "GetInfo" },
+            new[] { "Speicher", "X_AVM-DE_Media", "x_media", "GetDVBCEnable" },
+            new[] { "Speicher", "X_AVM-DE_Media", "x_media", "GetSearchProgress" },
+            new[] { "Speicher", "X_AVM-DE_Filelinks", "x_filelinks", "GetNumberOfFilelinkEntries" },
+            // Telefonie / DECT / AB
+            new[] { "Telefonie", "X_AVM-DE_OnTel", "x_contact", "GetInfo" },
+            new[] { "Telefonie", "X_AVM-DE_OnTel", "x_contact", "GetNumberOfEntries" },
+            new[] { "Telefonie", "X_AVM-DE_OnTel", "x_contact", "GetNumberOfDeflections" },
+            new[] { "Telefonie", "X_AVM-DE_TAM", "x_tam", "GetInfo" },
+            new[] { "Telefonie", "X_AVM-DE_TAM", "x_tam", "GetList" },
+            new[] { "Telefonie", "X_AVM-DE_Dect", "x_dect", "GetNumberOfDectEntries" },
+            new[] { "Telefonie", "X_AVM-DE_Dect", "x_dect", "GetDectListPath" },
+            new[] { "Telefonie", "X_VoIP", "x_voip", "GetInfo" },
+            new[] { "Telefonie", "X_VoIP", "x_voip", "GetVoIPEnableCountryCode" },
+            new[] { "Telefonie", "X_VoIP", "x_voip", "GetVoIPEnableAreaCode" },
+            new[] { "Telefonie", "X_VoIP", "x_voip", "GetVoIPCommonCountryCode" },
+            new[] { "Telefonie", "X_VoIP", "x_voip", "GetVoIPCommonAreaCode" },
+            new[] { "Telefonie", "X_VoIP", "x_voip", "X_AVM-DE_GetVoIPStatus" },
+            new[] { "Telefonie", "X_VoIP", "x_voip", "X_AVM-DE_GetNumberOfClients" },
+            new[] { "Telefonie", "X_VoIP", "x_voip", "X_AVM-DE_GetNumberOfNumbers" },
+            new[] { "Telefonie", "X_VoIP", "x_voip", "X_AVM-DE_GetNumberOfAlarmClocks" },
+            new[] { "Telefonie", "X_VoIP", "x_voip", "GetMaxVoIPNumbers" },
+            new[] { "Telefonie", "X_VoIP", "x_voip", "GetExistingVoIPNumbers" },
+            // Sonstiges
+            new[] { "System", "Time", "time", "GetInfo" },
+            new[] { "System", "DeviceInfo", "deviceinfo", "GetInfo" },
+            new[] { "System", "X_AVM-DE_Speedtest", "x_speedtest", "GetInfo" },
+            new[] { "System", "X_AVM-DE_Speedtest", "x_speedtest", "GetStatistics" },
+            new[] { "System", "X_AVM-DE_Homeauto", "x_homeauto", "GetInfo" },
+            new[] { "System", "X_AVM-DE_Homeplug", "x_homeplug", "GetNumberOfDeviceEntries" }
+        };
+
+        private static bool IsSensitiveKey(string k)
+        {
+            if (k == null) return true;
+            return k.IndexOf("Password", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   k.IndexOf("Passphrase", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   k.IndexOf("WEPKey", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   k.IndexOf("PreSharedKey", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   k.IndexOf("UserName", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   k.IndexOf("Username", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   k.IndexOf("PersistentData", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   k.IndexOf("ConfigFile", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   k.IndexOf("DeviceLog", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   k.IndexOf("Email", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   k.IndexOf("PhoneNumber", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        // Alle lesbaren Schalter/Statuswerte der Box (rein lesend, keine Zugangsdaten)
+        private void ReadTr064Switches(string box, string sidAuth, string basic, List<string[]> rows)
+        {
+            foreach (string[] q in SwitchQueries)
+            {
+                string urn = "urn:dslforum-org:service:" + q[1] + ":1";
+                Dictionary<string, string> d = SoapAll(box, sidAuth, basic, q[3], null, urn, q[2], false, 1500);
+                foreach (KeyValuePair<string, string> kv in d)
+                {
+                    string k = StripNew(kv.Key);
+                    if (IsSensitiveKey(k) || string.IsNullOrEmpty(kv.Value)) continue;
+                    string v = kv.Value.Length > 400 ? kv.Value.Substring(0, 400) + "…" : kv.Value;
+                    rows.Add(new string[] { "Schalter", q[0] + " · " + q[1] + "." + k, v });
+                }
+            }
         }
 
         // Alle verfügbaren TR-064-Werte der Box sammeln (kein Passwort wird gespeichert)
@@ -7012,6 +7173,35 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                 if (hx != null && string.IsNullOrEmpty(iftype)) iftype = HostVal(hx, "InterfaceType");
                 string link = IsWlanLike(iftype) && !string.IsNullOrEmpty(iftype) ? "WLAN" : null;
                 string band = null, speed = null, desc = null;
+                // Direkte Host-Details der Box (Quelle der FB-Oberflaeche: Port, Datenrate, Gast, Mesh)
+                if (!string.IsNullOrEmpty(ip))
+                {
+                    Dictionary<string, string> hs = SoapAll(box, sidAuth, basic,
+                        "X_AVM-DE_GetSpecificHostEntryByIP",
+                        "<NewIPAddress>" + ip + "</NewIPAddress>",
+                        "urn:dslforum-org:service:Hosts:1", "hosts", false, 2000);
+                    if (hs.Count > 0)
+                    {
+                        string port = HostVal(hs, "X_AVM-DE_Port");
+                        if (!string.IsNullOrEmpty(port))
+                        {
+                            if (port.IndexOf("WLAN", StringComparison.OrdinalIgnoreCase) >= 0) link = "WLAN";
+                            else if (port.IndexOf("Ethernet", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                     port.IndexOf("LAN", StringComparison.OrdinalIgnoreCase) >= 0) link = "LAN";
+                            band = BandFromPort(port);
+                        }
+                        speed = HostVal(hs, "X_AVM-DE_Speed");
+                        List<string> ed = new List<string>();
+                        if (!string.IsNullOrEmpty(port) && !string.IsNullOrEmpty(speed) && link == "WLAN")
+                            ed.Add(port + " → " + speed + " Mbit/s");
+                        if (HostVal(hs, "X_AVM-DE_Guest") == "1") ed.Add(Lang.T("Gast", "Guest"));
+                        string mesh = HostVal(hs, "X_AVM-DE_MeshStatus");
+                        if (!string.IsNullOrEmpty(mesh)) ed.Add("Mesh " + mesh);
+                        if (HostVal(hs, "X_AVM-DE_TrafficPrioritizationActive") == "1")
+                            ed.Add(Lang.T("Priorität", "Priority"));
+                        if (ed.Count > 0) desc = string.Join(" · ", ed.ToArray());
+                    }
+                }
                 Dictionary<string, string> wd = null;
                 if (!string.IsNullOrEmpty(ip) && wlanByIp.ContainsKey(ip)) wd = wlanByIp[ip];
                 else if (!string.IsNullOrEmpty(mac))
@@ -7019,14 +7209,14 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                     Dictionary<string, string> hit;
                     if (wlanByMac.TryGetValue(mac.ToUpperInvariant(), out hit)) wd = hit;
                 }
-                if (wd != null)
+                if (wd != null && speed == null)
                 {
                     link = "WLAN";
                     band = WlanVal(wd, "_Band");
                     speed = WlanVal(wd, "NewX_AVM-DE_Speed", "Speed");
                     desc = WlanSummary(wd);
                 }
-                else if (IsWlanLike(iftype))
+                else if (IsWlanLike(iftype) && speed == null)
                 {
                     string fk = (ip ?? "") + "|" + (mac ?? "");
                     DateTime until;
@@ -7104,6 +7294,8 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                     (wan == "1" ? Lang.T("WAN erlaubt", "WAN allowed") : Lang.T("WAN gesperrt", "WAN blocked")) +
                     " · " + Lang.T("Profil", "Profile") + " " + pname + " · " + ipx });
             }
+            // Alle lesbaren Schalter/Statuswerte der Box (Sicherheit, Fernzugriff, WLAN, WAN, ...)
+            ReadTr064Switches(box, sidAuth, basic, rows);
             BeginInvoke(new Action(delegate
             {
                 tr064Rows.Clear();
@@ -7981,8 +8173,8 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                     block.AppendLine(area.ToUpperInvariant());
                     block.AppendLine(new string('─', 46));
                 }
-                string name = r[1].Length > 30 ? r[1].Substring(0, 30) : r[1];
-                block.Append("  ").Append(name.PadRight(32)).Append(" : ").AppendLine(r[2]);
+                string name = r[1].Length > 60 ? r[1].Substring(0, 60) : r[1];
+                block.Append("  ").Append(name.PadRight(62)).Append(" : ").AppendLine(r[2]);
             }
             if (block.Length > 0)
             {
