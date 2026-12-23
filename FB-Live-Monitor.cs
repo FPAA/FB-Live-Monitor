@@ -5506,7 +5506,10 @@ namespace FbMonitorNative
                     LoadBoxUptime(box, sid);
                     string[] ifaces = DetectInterfaces(box, sid);
                     LoadBoxEvents(box, sid);
-                    Thread trit = new Thread(new ThreadStart(delegate { LoadTr064Info(box, sid, user, pw); }));
+                    Thread trit = new Thread(new ThreadStart(delegate
+                    {
+                        try { LoadTr064Info(box, sid, user, pw); } catch { }
+                    }));
                     trit.IsBackground = true; trit.Start();
                     BeginInvoke(new Action(delegate { StartCaptureReady(box, sid, ifaces, boxIp); }));
                 }
@@ -6822,6 +6825,20 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                    s.StartsWith("802.11", StringComparison.OrdinalIgnoreCase);
         }
 
+        private static string NormalizeBand(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return null;
+            if (s.IndexOf("GHz", StringComparison.OrdinalIgnoreCase) >= 0) return s;
+            int mhz;
+            if (int.TryParse(s, out mhz))
+            {
+                if (mhz >= 6000) return "6 GHz";
+                if (mhz >= 5000) return "5 GHz";
+                if (mhz >= 2000) return "2,4 GHz";
+            }
+            return s;
+        }
+
         private static string BandFromPort(string port)
         {
             if (string.IsNullOrEmpty(port)) return null;
@@ -6849,7 +6866,12 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             if (d == null) return "";
             List<string> parts = new List<string>();
             string std = WlanVal(d, "NewX_AVM-DE_Standard", "NewStandard", "Standard");
-            if (std != null) parts.Add(std.IndexOf("ax", StringComparison.OrdinalIgnoreCase) >= 0 ? "Wi-Fi 6" : std);
+            if (std != null)
+            {
+                string s = std.ToLowerInvariant();
+                parts.Add(s.Contains("ax") ? "Wi-Fi 6" : s.Contains("ac") ? "Wi-Fi 5" :
+                          s.Contains("n") ? "Wi-Fi 4" : s.Contains("g") ? "Wi-Fi 3" : std);
+            }
             string w = WlanVal(d, "NewX_AVM-DE_ChannelWidth", "ChannelWidth");
             if (w != null) parts.Add(w + " MHz");
             string sig = WlanVal(d, "NewX_AVM-DE_SignalStrength", "SignalStrength");
@@ -7018,20 +7040,31 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
         }
 
         // Alle lesbaren Schalter/Statuswerte der Box (rein lesend, keine Zugangsdaten)
+        private void ReadSwitchAction(string box, string sidAuth, string basic,
+                                      string area, string service, string control, string action, List<string[]> rows)
+        {
+            string urn = "urn:dslforum-org:service:" + service + ":1";
+            Dictionary<string, string> d = SoapAll(box, sidAuth, basic, action, null, urn, control, false, 1500);
+            foreach (KeyValuePair<string, string> kv in d)
+            {
+                string k = StripNew(kv.Key);
+                if (IsSensitiveKey(k) || string.IsNullOrEmpty(kv.Value)) continue;
+                string v = kv.Value.Length > 400 ? kv.Value.Substring(0, 400) + "…" : kv.Value;
+                rows.Add(new string[] { "Schalter", area + " · " + service + "." + k, v });
+            }
+        }
+
         private void ReadTr064Switches(string box, string sidAuth, string basic, List<string[]> rows)
         {
             foreach (string[] q in SwitchQueries)
-            {
-                string urn = "urn:dslforum-org:service:" + q[1] + ":1";
-                Dictionary<string, string> d = SoapAll(box, sidAuth, basic, q[3], null, urn, q[2], false, 1500);
-                foreach (KeyValuePair<string, string> kv in d)
-                {
-                    string k = StripNew(kv.Key);
-                    if (IsSensitiveKey(k) || string.IsNullOrEmpty(kv.Value)) continue;
-                    string v = kv.Value.Length > 400 ? kv.Value.Substring(0, 400) + "…" : kv.Value;
-                    rows.Add(new string[] { "Schalter", q[0] + " · " + q[1] + "." + k, v });
-                }
-            }
+                ReadSwitchAction(box, sidAuth, basic, q[0], q[1], q[2], q[3], rows);
+            // Alle WLAN-Funkmodule: auch Band, Kanalbreite, Down-/Upstream (Speed / SpeedRX)
+            string[] wlanActs = { "GetInfo", "GetChannelInfo", "GetBeaconAdvertisement",
+                "X_AVM-DE_GetWLANExtInfo", "X_AVM-DE_GetWPSInfo", "X_AVM-DE_GetWLANConnectionInfo",
+                "X_AVM-DE_GetNightControl", "X_AVM-DE_GetIPTVOptimized", "GetStatistics", "GetTotalAssociations" };
+            for (int wi = 1; wi <= 4; wi++)
+                foreach (string a in wlanActs)
+                    ReadSwitchAction(box, sidAuth, basic, "WLAN" + wi, "WLANConfiguration", "wlanconfig" + wi, a, rows);
         }
 
         // Alle verfügbaren TR-064-Werte der Box sammeln (kein Passwort wird gespeichert)
@@ -7070,6 +7103,8 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             Dictionary<string, Dictionary<string, string>> wlanByMac =
                 new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
             string[] bandByInst = new string[5];
+            Dictionary<string, Dictionary<string, string>> wlanConnByMac =
+                new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
             for (int wi = 1; wi <= 4; wi++)
             {
                 string svc = "urn:dslforum-org:service:WLANConfiguration:" + wi;
@@ -7086,7 +7121,18 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                     else
                         band = wi == 1 ? "2,4 GHz" : wi == 2 ? "5 GHz" : ("WLAN " + wi);
                 }
+                band = NormalizeBand(band);
                 bandByInst[wi] = band;
+                // Verbindung des aktuellen Clients dieses Funkmoduls (Band, Datenrate down/up)
+                Dictionary<string, string> conn = SoapAll(box, sidAuth, basic,
+                    "X_AVM-DE_GetWLANConnectionInfo", null, svc, ctl, false, 1500);
+                if (conn.Count > 0)
+                {
+                    string cmac = WlanVal(conn, "NewAssociatedDeviceMACAddress");
+                    if (!string.IsNullOrEmpty(cmac)) wlanConnByMac[cmac.ToUpperInvariant()] = conn;
+                    string cband = NormalizeBand(WlanVal(conn, "NewX_AVM-DE_FrequencyBand"));
+                    if (cband != null) bandByInst[wi] = cband;
+                }
                 foreach (KeyValuePair<string, string> kv in info)
                 {
                     string name = kv.Key.StartsWith("New") ? kv.Key.Substring(3) : kv.Key;
@@ -7172,7 +7218,20 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                 }
                 if (hx != null && string.IsNullOrEmpty(iftype)) iftype = HostVal(hx, "InterfaceType");
                 string link = IsWlanLike(iftype) && !string.IsNullOrEmpty(iftype) ? "WLAN" : null;
-                string band = null, speed = null, desc = null;
+                string band = null, speed = null, up = null, desc = null;
+                // Verbindungsinfo des Funkmoduls: Band, Down- und Upstream (↓/↑)
+                if (!string.IsNullOrEmpty(mac))
+                {
+                    Dictionary<string, string> wc;
+                    if (wlanConnByMac.TryGetValue(mac.ToUpperInvariant(), out wc))
+                    {
+                        link = "WLAN";
+                        band = NormalizeBand(WlanVal(wc, "NewX_AVM-DE_FrequencyBand"));
+                        speed = WlanVal(wc, "NewX_AVM-DE_Speed");
+                        up = WlanVal(wc, "NewX_AVM-DE_SpeedRX");
+                        desc = WlanSummary(wc);
+                    }
+                }
                 // Direkte Host-Details der Box (Quelle der FB-Oberflaeche: Port, Datenrate, Gast, Mesh)
                 if (!string.IsNullOrEmpty(ip))
                 {
@@ -7188,15 +7247,16 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                             if (port.IndexOf("WLAN", StringComparison.OrdinalIgnoreCase) >= 0) link = "WLAN";
                             else if (port.IndexOf("Ethernet", StringComparison.OrdinalIgnoreCase) >= 0 ||
                                      port.IndexOf("LAN", StringComparison.OrdinalIgnoreCase) >= 0) link = "LAN";
-                            band = BandFromPort(port);
+                            if (band == null) band = BandFromPort(port);
                         }
-                        speed = HostVal(hs, "X_AVM-DE_Speed");
+                        if (speed == null) speed = HostVal(hs, "X_AVM-DE_Speed");
                         List<string> ed = new List<string>();
-                        if (!string.IsNullOrEmpty(port) && !string.IsNullOrEmpty(speed) && link == "WLAN")
-                            ed.Add(port + " → " + speed + " Mbit/s");
+                        if (!string.IsNullOrEmpty(desc)) ed.Add(desc);
+                        if (!string.IsNullOrEmpty(speed) && up == null && link == "WLAN")
+                            ed.Add(Lang.T("Download", "Download") + " ↓ " + speed + " Mbit/s");
                         if (HostVal(hs, "X_AVM-DE_Guest") == "1") ed.Add(Lang.T("Gast", "Guest"));
                         string mesh = HostVal(hs, "X_AVM-DE_MeshStatus");
-                        if (!string.IsNullOrEmpty(mesh)) ed.Add("Mesh " + mesh);
+                        if (!string.IsNullOrEmpty(mesh) && mesh != "undefined") ed.Add("Mesh " + mesh);
                         if (HostVal(hs, "X_AVM-DE_TrafficPrioritizationActive") == "1")
                             ed.Add(Lang.T("Priorität", "Priority"));
                         if (ed.Count > 0) desc = string.Join(" · ", ed.ToArray());
@@ -7209,14 +7269,14 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                     Dictionary<string, string> hit;
                     if (wlanByMac.TryGetValue(mac.ToUpperInvariant(), out hit)) wd = hit;
                 }
-                if (wd != null && speed == null)
+                if (wd != null && (speed == null || band == null))
                 {
                     link = "WLAN";
-                    band = WlanVal(wd, "_Band");
-                    speed = WlanVal(wd, "NewX_AVM-DE_Speed", "Speed");
-                    desc = WlanSummary(wd);
+                    if (band == null) band = WlanVal(wd, "_Band");
+                    if (speed == null) speed = WlanVal(wd, "NewX_AVM-DE_Speed", "Speed");
+                    if (desc == null) desc = WlanSummary(wd);
                 }
-                else if (IsWlanLike(iftype) && speed == null)
+                else if (IsWlanLike(iftype) && (speed == null || band == null))
                 {
                     string fk = (ip ?? "") + "|" + (mac ?? "");
                     DateTime until;
@@ -7228,23 +7288,25 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                         if (wi != null)
                         {
                             link = "WLAN";
-                            speed = WlanVal(wi, "NewX_AVM-DE_Speed", "Speed");
-                            band = inst >= 1 && inst < bandByInst.Length ? bandByInst[inst] : null;
-                            desc = WlanSummary(wi);
+                            if (speed == null) speed = WlanVal(wi, "NewX_AVM-DE_Speed", "Speed");
+                            if (band == null) band = inst >= 1 && inst < bandByInst.Length ? bandByInst[inst] : null;
+                            string ws = WlanSummary(wi);
+                            if (ws.Length > 0) desc = desc == null ? ws : desc + " · " + ws;
                         }
                         else wlanFailUntil[fk] = DateTime.Now.AddMinutes(5);
                     }
                 }
                 if (hx != null)
                 {
-                    if (string.IsNullOrEmpty(band)) band = HostVal(hx, "FrequencyBand", "Band");
+                    if (string.IsNullOrEmpty(band)) band = NormalizeBand(HostVal(hx, "FrequencyBand", "Band"));
                     if (string.IsNullOrEmpty(speed))
                         speed = HostVal(hx, "DatarateDown", "Speed", "Datarate", "MaxSpeed");
                     if (string.IsNullOrEmpty(desc)) desc = HostSummary(hx);
                 }
                 string line = (active == "1" ? Lang.T("aktiv", "active") : Lang.T("inaktiv", "inactive")) +
                     " · " + (ip ?? "-") + " · " + (mac ?? "-") + " · " + (link ?? iftype ?? "");
-                if (!string.IsNullOrEmpty(speed)) line += " · " + speed;
+                if (!string.IsNullOrEmpty(speed))
+                    line += " · " + (!string.IsNullOrEmpty(up) ? speed + " ↓ / " + up + " ↑ Mbit/s" : speed);
                 if (!string.IsNullOrEmpty(band)) line += " · band=" + band;
                 if (!string.IsNullOrEmpty(desc)) line += " · desc=" + desc.Replace(" · ", ", ");
                 devices.Add(new string[] { "GERAETELISTE", name, line });
@@ -7296,7 +7358,9 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
             }
             // Alle lesbaren Schalter/Statuswerte der Box (Sicherheit, Fernzugriff, WLAN, WAN, ...)
             ReadTr064Switches(box, sidAuth, basic, rows);
-            BeginInvoke(new Action(delegate
+            try
+            {
+                BeginInvoke(new Action(delegate
             {
                 tr064Rows.Clear();
                 tr064Rows.AddRange(rows);
@@ -7311,6 +7375,8 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                         boxOnlineSince.ToString("dd.MM.yyyy HH:mm", De) });
                 FillTr064View();
             }));
+            }
+            catch { }   // Fenster bereits geschlossen oder noch nicht bereit
         }
 
         // Nur echte oeffentliche IPv4 als "IP" im Titel zeigen (kein CGNAT/privat)
@@ -7442,7 +7508,10 @@ The suspected operating system is derived passively from DHCP options, mDNS/SSDP
                 Thread bt = new Thread(new ThreadStart(delegate { LoadBoxEvents(b, s); }));
                 bt.IsBackground = true;
                 bt.Start();
-                Thread trit = new Thread(new ThreadStart(delegate { LoadTr064Info(b, s, u, pw); }));
+                Thread trit = new Thread(new ThreadStart(delegate
+                {
+                    try { LoadTr064Info(b, s, u, pw); } catch { }
+                }));
                 trit.IsBackground = true;
                 trit.Start();
             }
